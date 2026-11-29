@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const crypto = require('node:crypto');
+const http = require('node:http');
 
 const ROOT = path.join(__dirname, '..');
 let passed = 0, failed = 0, skipped = 0;
@@ -717,6 +718,130 @@ async function main() {
   ok(/CONEKTA_MOCK=1 ignorado/.test(D.log()), 'Aviso CONEKTA_MOCK en logs');
   r = await fetch(D.base + '/health');
   ok(r.status === 200, 'Arranca sin SMTP ni PayPal (config opcional)');
+
+  section('Avisos de visita por Telegram');
+  const visitas = require('../lib/visitas');
+  const CHROME_MOBILE = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+  const CHROME_DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+  ok(visitas.isBotUserAgent('') && visitas.isBotUserAgent('   '), 'UA vacía se trata como bot');
+  ok(visitas.isBotUserAgent('Googlebot/2.1') && visitas.isBotUserAgent('bingbot') && visitas.isBotUserAgent('facebookexternalhit/1.1') && visitas.isBotUserAgent('HeadlessChrome/120') && visitas.isBotUserAgent('curl/8.0') && visitas.isBotUserAgent('Wget/1.21') && visitas.isBotUserAgent('python-requests/2.31') && visitas.isBotUserAgent('Mozilla/5.0 compatible; crawler') && visitas.isBotUserAgent('Lighthouse'), 'Filtro de bots y crawlers');
+  ok(!visitas.isBotUserAgent(CHROME_MOBILE) && !visitas.isBotUserAgent(CHROME_DESKTOP) && !visitas.isBotUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'), 'UA de navegador real no se filtra');
+  ok(visitas.clientIp({ headers: { 'x-forwarded-for': '187.216.50.10, 10.0.0.5' }, socket: { remoteAddress: '127.0.0.1' } }) === '187.216.50.10', 'IP cliente: primer valor de x-forwarded-for');
+  ok(visitas.clientIp({ headers: {}, socket: { remoteAddress: '::ffff:192.168.1.9' } }) === '192.168.1.9', 'IP cliente: fallback al socket (IPv4-mapeada)');
+  ok(visitas.isPrivateIp('127.0.0.1') && visitas.isPrivateIp('10.1.2.3') && visitas.isPrivateIp('192.168.0.1') && !visitas.isPrivateIp('187.216.50.10'), 'Detección de IP privada');
+  ok(visitas.visitasEnabled({}, true) && visitas.visitasEnabled({ TELEGRAM_VISITAS: '' }, true) && !visitas.visitasEnabled({ TELEGRAM_VISITAS: '0' }, true) && !visitas.visitasEnabled({ TELEGRAM_VISITAS: 'off' }, true) && !visitas.visitasEnabled({}, false), 'TELEGRAM_VISITAS enciende por defecto y se apaga con 0/off');
+  ok(visitas.countryFlag('MX') === '🇲🇽' && visitas.countryFlag('mx') === '🇲🇽' && visitas.countryFlag('xx1') === '', 'Bandera a partir del código de país');
+  ok(visitas.deviceInfo(CHROME_MOBILE).dispositivo === 'Móvil' && visitas.deviceInfo(CHROME_MOBILE).navegador === 'Chrome' && visitas.deviceInfo(CHROME_MOBILE).sistema === 'Android', 'Dispositivo móvil Chrome/Android');
+  ok(visitas.deviceInfo(CHROME_DESKTOP).dispositivo === 'Computadora' && visitas.deviceInfo(CHROME_DESKTOP).sistema === 'Windows', 'Dispositivo computadora Windows');
+  ok(visitas.deviceInfo('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1').dispositivo === 'Tablet', 'iPad se detecta como tablet');
+  ok(visitas.referrerLabel('') === 'Directo' && visitas.referrerLabel('https://www.google.com/search?q=esim') === 'google.com' && visitas.referrerLabel('no-es-url') === 'Directo', 'Referrer: dominio o Directo');
+  const camp = visitas.campaignInfo('https://www.esimgo.mx/?utm_source=google&utm_medium=cpc&utm_campaign=esim&gclid=ABC123');
+  ok(camp.googleAds && camp.utm.includes('utm_source=google') && camp.utm.includes('utm_medium=cpc') && camp.utm.includes('utm_campaign=esim'), 'UTM y presencia de gclid (Google Ads)');
+  const msg = visitas.formatVisitMessage({
+    path: '/productos.html',
+    url: 'https://www.esimgo.mx/productos.html?utm_source=google&utm_medium=cpc&utm_campaign=esim&gclid=ABC123',
+    referer: 'https://www.google.com/',
+    ua: CHROME_MOBILE,
+    language: 'es-MX,es;q=0.9',
+    ip: '187.216.50.10',
+    geo: { country: 'México', countryCode: 'MX', region: 'Jalisco', city: 'Guadalajara', isp: 'Telmex' },
+    now: Date.parse('2026-11-29T09:54:00Z'),
+  });
+  ok(/^👀 Nueva visita/.test(msg) && msg.includes('Página: /productos.html') && msg.includes('URL: https://www.esimgo.mx/productos.html?utm_source=google') && msg.includes('De dónde llegó: google.com') && msg.includes('UTM: utm_source=google, utm_medium=cpc, utm_campaign=esim') && msg.includes('Origen: Google Ads') && msg.includes('Dispositivo: Móvil · Chrome · Android') && msg.includes('Idioma: es-MX') && msg.includes('Ubicación: 🇲🇽 México, Jalisco, Guadalajara') && msg.includes('ISP: Telmex') && msg.includes('IP: 187.216.50.10') && msg.includes('hora de la Ciudad de México'), 'Formato del mensaje de visita', msg);
+
+  const sent = [];
+  const t1 = visitas.createVisitTracker({ enabled: true, send: async (text) => { sent.push(text); }, lookupGeo: async () => { throw new Error('geo caído'); }, cooldownMs: 24 * 3600 * 1000, dailyCap: 300, now: () => 1_700_000_000_000 });
+  const reqVisita = { method: 'GET', url: '/?utm_source=fb', headers: { 'user-agent': CHROME_MOBILE, host: 'www.esimgo.mx', 'x-forwarded-proto': 'https', 'x-forwarded-for': '187.216.50.10', referer: 'https://m.facebook.com/', 'accept-language': 'es-MX' }, socket: { remoteAddress: '127.0.0.1' } };
+  const first = t1.consider(reqVisita);
+  ok(!first.skipped && first.pending, 'Primera visita se acepta');
+  const out1 = await first.pending;
+  ok(out1.sent && /Nueva visita/.test(out1.text) && !/Ubicación:/.test(out1.text) && /De dónde llegó: m.facebook.com/.test(out1.text), 'Si la geolocalización falla, se envía el aviso sin ubicación y no lanza');
+  ok(t1.consider(reqVisita).skipped === 'dedupe', 'Misma IP+UA se deduplica en 24 h');
+  const otherUa = { ...reqVisita, headers: { ...reqVisita.headers, 'user-agent': CHROME_DESKTOP } };
+  const secondUa = t1.consider(otherUa);
+  ok(!secondUa.skipped, 'Misma IP con otro UA cuenta como otro visitante');
+  await secondUa.pending;
+
+  const capSent = [];
+  const tCap = visitas.createVisitTracker({ enabled: true, dailyCap: 2, cooldownMs: 24 * 3600 * 1000, send: async (text) => { capSent.push(text); }, lookupGeo: async () => null, now: () => 1_700_000_000_000 });
+  for (let i = 0; i < 2; i++) {
+    const rr = tCap.consider({ method: 'GET', url: '/', headers: { 'user-agent': CHROME_DESKTOP + ' X' + i, 'x-forwarded-for': '8.8.8.8' } });
+    ok(!rr.skipped, 'Visita ' + (i + 1) + ' dentro del tope diario');
+    await rr.pending;
+  }
+  ok(tCap.consider({ method: 'GET', url: '/', headers: { 'user-agent': CHROME_DESKTOP + ' X9', 'x-forwarded-for': '8.8.8.8' } }).skipped === 'cap', 'Tope diario de avisos');
+  ok(visitas.createVisitTracker({ enabled: false }).consider(reqVisita).skipped === 'disabled', 'Tracker desactivado no avisa');
+  ok(visitas.createVisitTracker({ enabled: true, ignoreIps: '187.216.50.10', send: async () => {}, lookupGeo: async () => null }).consider(reqVisita).skipped === 'ignored', 'IP en TELEGRAM_VISITAS_IGNORAR_IPS se omite');
+  ok(visitas.createVisitTracker({ enabled: true }).consider({ method: 'HEAD', url: '/', headers: { 'user-agent': CHROME_MOBILE, 'x-forwarded-for': '8.8.8.8' } }).skipped === 'method', 'HEAD no genera aviso');
+  ok((await visitas.lookupGeo('8.8.8.8', { fetchImpl: async () => { throw new Error('timeout'); } })) === null, 'lookupGeo devuelve null si fetch lanza');
+  ok((await visitas.lookupGeo('8.8.8.8', { fetchImpl: async () => ({ json: async () => ({ success: false }) }) })) === null, 'lookupGeo devuelve null si la API falla');
+  ok((await visitas.lookupGeo('127.0.0.1', { fetchImpl: async () => { throw new Error('no debería llamarse'); } })) === null, 'No se consulta geo para IP privada');
+  const cached = await visitas.lookupGeo('1.1.1.1', {
+    fetchImpl: async () => ({ json: async () => ({ success: true, country: 'Australia', country_code: 'AU', region: 'Queensland', city: 'Brisbane', connection: { isp: 'Cloudflare' } }) }),
+    cache: new Map(),
+    now: () => 1000,
+  });
+  ok(cached && cached.city === 'Brisbane' && cached.countryCode === 'AU' && cached.isp === 'Cloudflare', 'lookupGeo parsea ipwho.is');
+
+  const mockHits = { telegram: [], geo: [] };
+  const mockSrv = http.createServer((req, res) => {
+    if (req.method === 'POST' && /\/bot.*\/sendMessage/.test(req.url || '')) {
+      let b = '';
+      req.on('data', (c) => { b += c; });
+      req.on('end', () => {
+        try { mockHits.telegram.push(JSON.parse(b || '{}')); } catch { mockHits.telegram.push({ raw: b }); }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{"ok":true}');
+      });
+      return;
+    }
+    if ((req.url || '').startsWith('/ipwho/')) {
+      mockHits.geo.push(decodeURIComponent((req.url || '').slice('/ipwho/'.length)));
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, country: 'México', country_code: 'MX', region: 'Jalisco', city: 'Guadalajara', connection: { isp: 'Telmex' } }));
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise((resolve, reject) => { mockSrv.listen(0, '127.0.0.1', resolve); mockSrv.on('error', reject); });
+  servers.push(mockSrv);
+  const mockPort = mockSrv.address().port;
+  const mockBase = 'http://127.0.0.1:' + mockPort;
+  const V = await startServer({
+    NODE_ENV: 'test', PAYPAL_MOCK: '1', ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW,
+    TELEGRAM_BOT_TOKEN: '123456:TESTTOKEN', TELEGRAM_CHAT_ID: '111',
+    TELEGRAM_API: mockBase, GEO_IP_URL: mockBase + '/ipwho/',
+  }, 'V');
+  const visitaHeaders = { 'user-agent': CHROME_MOBILE, 'x-forwarded-for': '187.216.50.10', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'www.esimgo.mx', referer: 'https://www.google.com/aclk', 'accept-language': 'es-MX,es;q=0.9' };
+  await fetch(V.base + '/productos.html?utm_source=google&utm_medium=cpc&utm_campaign=esim&gclid=ABC123', { headers: visitaHeaders });
+  let got = false;
+  for (let i = 0; i < 40 && !got; i++) { if (mockHits.telegram.length) got = true; else await sleep(50); }
+  const tg = mockHits.telegram[0] && mockHits.telegram[0].text || '';
+  ok(got && /👀 Nueva visita/.test(tg) && /Página: \/productos.html/.test(tg) && /utm_source=google/.test(tg) && /Origen: Google Ads/.test(tg) && /De dónde llegó: google.com/.test(tg) && /Móvil/.test(tg) && /es-MX/.test(tg) && /187\.216\.50\.10/.test(tg) && /México/.test(tg) && /Guadalajara/.test(tg), 'GET de página pública envía aviso completo a Telegram', tg);
+  const nAfterFirst = mockHits.telegram.length;
+  await fetch(V.base + '/productos.html', { headers: visitaHeaders });
+  await sleep(200);
+  ok(mockHits.telegram.length === nAfterFirst, 'La segunda visita del mismo visitante no reenvía');
+  const n0 = mockHits.telegram.length;
+  await fetch(V.base + '/admin/', { headers: visitaHeaders });
+  await fetch(V.base + '/api/config', { headers: visitaHeaders });
+  await fetch(V.base + '/css/styles.css', { headers: visitaHeaders });
+  await fetch(V.base + '/health', { headers: visitaHeaders });
+  await fetch(V.base + '/', { method: 'HEAD', headers: visitaHeaders });
+  await fetch(V.base + '/', { headers: { ...visitaHeaders, 'user-agent': 'Googlebot/2.1' } });
+  await fetch(V.base + '/', { headers: { ...visitaHeaders, 'user-agent': '' } });
+  await sleep(250);
+  ok(mockHits.telegram.length === n0, 'Admin, API, estáticos, health, HEAD y bots no generan aviso');
+
+  const Voff = await startServer({
+    NODE_ENV: 'test', PAYPAL_MOCK: '1', ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW,
+    TELEGRAM_BOT_TOKEN: '123456:TESTTOKEN', TELEGRAM_CHAT_ID: '111',
+    TELEGRAM_API: mockBase, TELEGRAM_VISITAS: '0',
+  }, 'Voff');
+  const nOff = mockHits.telegram.length;
+  await fetch(Voff.base + '/', { headers: visitaHeaders });
+  await sleep(250);
+  ok(mockHits.telegram.length === nOff, 'TELEGRAM_VISITAS=0 no envía avisos de visita');
 
   section('Navegador (Chromium)');
   await browserTests(A);

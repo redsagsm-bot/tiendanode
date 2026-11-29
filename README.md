@@ -60,8 +60,10 @@ docker build -t tienda . && docker run -p 3000:3000 -v tienda-data:/data tienda
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Correo de confirmación (opcional) | puerto `587` |
 | `TIDIO_KEY` | Public Key de Tidio para mostrar el chat en la tienda (opcional) | — |
 | `GTM_ID` | Contenedor de Google Tag Manager en las páginas públicas (no en `/admin`). `0` o `off` lo desactiva | `GTM-52RD5TBC` |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Avisos al dueño por Telegram: pedido nuevo, pago confirmado, stock bajo (opcional) | — |
-| `VISIT_NOTIFY_COOLDOWN_MIN` | Minutos entre avisos de visita por la misma IP (0 = avisar todas las visitas) | 10 |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Avisos al dueño por Telegram: pedido nuevo, pago confirmado, stock bajo y visitas al sitio (opcional) | — |
+| `TELEGRAM_VISITAS` | Avisos de visita a páginas públicas (por defecto sí, si Telegram está configurado). `0` u `off` los apaga | on |
+| `TELEGRAM_VISITAS_IGNORAR_IPS` | IPs, separadas por coma, que no generan aviso de visita | — |
+| `TELEGRAM_VISITAS_MAX_DIA` | Tope de avisos de visita por día (hora de la Ciudad de México) | `300` |
 | `PAYPAL_MOCK=1` | PayPal simulado. **Solo funciona con `NODE_ENV=test`** | — |
 | `CONEKTA_MOCK=1` | Conekta SPEI simulado. **Solo funciona con `NODE_ENV=test`** | — |
 
