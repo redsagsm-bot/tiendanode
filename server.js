@@ -13,6 +13,7 @@ const { sendMail } = require('./lib/smtp');
 const { createPayPalClient, createMockPayPalClient } = require('./lib/paypal');
 const { createStripeClient, verifyWebhook } = require('./lib/stripe');
 const { createConektaClient, createMockConektaClient, extractSpeiMethod, verifyWebhookSignature, normalizePem, buildSpeiOrderPayload } = require('./lib/conekta');
+const { createVisitTracker, parseIgnoredIps, visitasEnabled } = require('./lib/visitas');
 const { imageSizeFile, optimizeFile } = require('./lib/images');
 
 // ---------------------------------------------------------------- Config
@@ -258,21 +259,21 @@ function notifyAdmin(text) {
   if (!telegramEnabled()) return;
   setImmediate(() => tgSend(text).catch((e) => console.error('[telegram]', e.message)));
 }
-// Aviso de visitas: una notificación por visitante (IP) cada VISIT_NOTIFY_COOLDOWN_MIN minutos (0 = todas las visitas).
-const VISIT_COOLDOWN = Math.max(0, Number(process.env.VISIT_NOTIFY_COOLDOWN_MIN ?? 10)) * 60000;
-const visitSeen = new Map();
-const BOT_UA = /bot|crawl|spider|slurp|facebookexternalhit|preview|monitor|uptime|curl|wget|healthcheck|railway/i;
-function notifyVisit(req, p) {
-  if (!telegramEnabled() || (req.method !== 'GET')) return;
-  if (!(p.endsWith('/') || p.endsWith('.html'))) return;
-  const ua = String(req.headers['user-agent'] || '');
-  if (!ua || BOT_UA.test(ua)) return;
-  const ip = clientIp(req), now = Date.now();
-  if (visitSeen.size > 5000) for (const [k, t] of visitSeen) if (t < now) visitSeen.delete(k);
-  if ((visitSeen.get(ip) || 0) > now) return;
-  visitSeen.set(ip, now + VISIT_COOLDOWN);
-  const ref = req.headers.referer ? `\nVino de: ${String(req.headers.referer).slice(0, 200)}` : '';
-  notifyAdmin(`Nueva visita en ${storeConfig().storeName}\nPágina: ${p}\nIP: ${ip}${ref}`);
+// Avisos de visita (Telegram): una alerta por visitante (IP+UA) cada 24 h, tope diario, geolocalización en segundo plano.
+const VISITAS_ON = visitasEnabled(process.env, telegramEnabled());
+const visitTracker = createVisitTracker({
+  enabled: VISITAS_ON,
+  ignoreIps: parseIgnoredIps(process.env.TELEGRAM_VISITAS_IGNORAR_IPS),
+  dailyCap: Math.max(1, Number(process.env.TELEGRAM_VISITAS_MAX_DIA || 300)),
+  geoBaseUrl: process.env.GEO_IP_URL || undefined,
+  send: (text) => tgSend(text),
+});
+function scheduleVisitAlert(req) {
+  if (!VISITAS_ON) return;
+  try {
+    const r = visitTracker.consider(req);
+    if (r && r.pending) r.pending.catch((e) => console.error('[visita]', e.message));
+  } catch (e) { console.error('[visita]', e.message); }
 }
 function orderSummary(orderId) {
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
@@ -1959,6 +1960,7 @@ function sendHtml(req, res, status, html) {
   if (status === 404) headers['X-Robots-Tag'] = 'noindex';
   res.writeHead(status, headers);
   res.end(req.method === 'HEAD' ? undefined : body);
+  if (status === 200 && req && req.method === 'GET') scheduleVisitAlert(req);
 }
 function notFound(req, res, message) {
   let html;
@@ -2045,7 +2047,6 @@ async function handle(req, res) {
     res.writeHead(301, { Location: '/guias' + url.search, 'Cache-Control': 'public, max-age=86400' });
     return res.end();
   }
-  try { notifyVisit(req, p); } catch (e) { console.error('[visita]', e.message); }
   if (p === '/guias') {
     try { return sendHtml(req, res, 200, renderPublicHtml('guias/index.html', { nonce })); }
     catch (e) { console.error('[html]', e); return notFound(req, res); }
@@ -2140,7 +2141,7 @@ server.listen(PORT, HOST, () => {
   const a = server.address();
   const pp = paypalConfig();
   console.log(`[tienda] Escuchando en http://${HOST}:${a.port}  (DATA_DIR=${DATA_DIR})`);
-  console.log(`[tienda] PayPal: ${PAYPAL_MOCK ? 'SIMULADO (solo pruebas)' : pp.enabled ? 'activo (' + pp.mode + ')' : 'no configurado'} | Stripe: ${stripeEnabled() ? 'activo' : 'no configurado'} | Conekta SPEI: ${CONEKTA_MOCK ? 'SIMULADO (solo pruebas)' : conektaEnabled() ? 'activo' : 'no configurado'} | Correo SMTP: ${smtpConfig() ? 'configurado' : 'no configurado (opcional)'} | Telegram: ${telegramEnabled() ? 'configurado' : 'no configurado (opcional)'} | Tidio: ${TIDIO_KEY ? 'activo' : 'no configurado (opcional)'} | GTM: ${GTM_ID ? 'activo (' + GTM_ID + ')' : 'no configurado'}`);
+  console.log(`[tienda] PayPal: ${PAYPAL_MOCK ? 'SIMULADO (solo pruebas)' : pp.enabled ? 'activo (' + pp.mode + ')' : 'no configurado'} | Stripe: ${stripeEnabled() ? 'activo' : 'no configurado'} | Conekta SPEI: ${CONEKTA_MOCK ? 'SIMULADO (solo pruebas)' : conektaEnabled() ? 'activo' : 'no configurado'} | Correo SMTP: ${smtpConfig() ? 'configurado' : 'no configurado (opcional)'} | Telegram: ${telegramEnabled() ? 'configurado' : 'no configurado (opcional)'}${telegramEnabled() ? (VISITAS_ON ? ' (visitas activas)' : ' (visitas apagadas)') : ''} | Tidio: ${TIDIO_KEY ? 'activo' : 'no configurado (opcional)'} | GTM: ${GTM_ID ? 'activo (' + GTM_ID + ')' : 'no configurado'}`);
 });
 function shutdown() {
   console.log('[tienda] Cerrando...');
