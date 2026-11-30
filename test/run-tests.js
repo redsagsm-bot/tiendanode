@@ -96,7 +96,7 @@ const ADDRESS = { street: 'Av. Reforma 123', colonia: 'Juárez', cp: '06600', ci
 
 async function main() {
   const ADMIN_PW = 'ClaveDePrueba-' + Math.random().toString(36).slice(2);
-  const A = await startServer({ NODE_ENV: 'test', PAYPAL_MOCK: '1', ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW, SHIPPING_COST: '120' }, 'A');
+  const A = await startServer({ NODE_ENV: 'test', PAYPAL_MOCK: '1', ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW, SHIPPING_COST: '120', WHATSAPP: '5215512345678' }, 'A');
   const pub = client(A.base);
   const adm = client(A.base);
 
@@ -148,6 +148,21 @@ async function main() {
     const highInHead = posHead !== -1 && posEndHead !== -1 && posHead < posEndHead;
     ok(headOk && highInHead && bodyOk, 'GTM en head (con nonce) y noscript tras body en ' + label);
   }
+  function htmlConWhatsApp(html, path, label) {
+    const a = html.match(/<a class="wa-float[^"]*" data-wa-float href="(https:\/\/wa\.me\/5215512345678\?text=[^"]+)" target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp">/);
+    const href = a && a[1] ? a[1] : '';
+    let text = '';
+    try { text = href ? decodeURIComponent(href.split('text=')[1] || '') : ''; } catch { text = ''; }
+    const svg = /<a class="wa-float[^"]*" data-wa-float[\s\S]*?<svg[\s\S]*?<\/svg>/i.test(html);
+    const onlyOne = (html.match(/data-wa-float/g) || []).length === 1;
+    const checkoutOk = path !== '/checkout.html' || /class="wa-float[^"]*wa-checkout"/.test(html);
+    const expected = path === '/producto.html?id=1'
+      ? /Hola, tengo una duda sobre /.test(text)
+      : path === '/'
+        ? text === 'Hola, tengo una duda sobre una eSIM'
+        : text.includes('Hola, tengo una duda sobre una eSIM') && text.includes('Estoy en ');
+    ok(!!a && svg && onlyOne && checkoutOk && expected && /^https:\/\/wa\.me\/5215512345678\?text=/.test(href), 'Botón flotante de WhatsApp en ' + label, { href, text });
+  }
   r = await pub.get('/index.html');
   ok(r.status === 301 && r.headers.get('location') === '/', '/index.html redirige 301 a /');
   const pages = [
@@ -175,11 +190,13 @@ async function main() {
     ok(htmlSinInlinePeligroso(r.text), 'Sin scripts ni handlers inline en ' + label);
     ok(!r.text.includes('{tienda}'), 'Sin placeholder {tienda} en ' + label);
     htmlConGtm(r.text, r.headers.get('content-security-policy') || '', label);
+    htmlConWhatsApp(r.text, path, label);
     for (const m of r.text.matchAll(/(?:src|href)="([^"#?]+\.(?:js|css|svg))"/g)) assets.add(new URL(m[1], A.base + path).pathname);
   }
   r = await pub.get('/admin/');
   ok(r.status === 200 && /admin\.js/.test(r.text), 'Página /admin/');
   ok(!/GTM-52RD5TBC|googletagmanager/.test(r.text), 'Admin no incluye GTM');
+  ok(!/wa-float|data-wa-float|wa\.me\//.test(r.text), 'Admin no incluye el botón flotante de WhatsApp');
   for (const m of r.text.matchAll(/(?:src|href)="([^"#?]+\.(?:js|css|svg))"/g)) assets.add(new URL(m[1], A.base + '/admin/').pathname);
   r = await fetch(A.base + '/admin'); ok(r.redirected || r.url.endsWith('/admin/'), '/admin redirige a /admin/');
   const apiUrls = new Set();
