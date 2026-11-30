@@ -74,9 +74,14 @@ fieldset{border:1px solid var(--border);border-radius:var(--radius);padding:1rem
 .qr{background:#fff;padding:.5rem;border-radius:10px;max-width:240px;border:1px solid var(--border)}
 .timeline{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0}.timeline span{padding:.3rem .7rem;border-radius:999px;background:#e2e8f0;font-size:.85rem;font-weight:600}.timeline span.on{background:var(--accent);color:#fff}
 .site-footer{background:#0f172a;color:#cbd5e1;padding:2.5rem 0;margin-top:3rem}.site-footer a{color:#fff}.site-footer .cols{display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
-.wa-float{position:fixed;right:1rem;bottom:1rem;background:#25d366;color:#fff;border-radius:999px;padding:.8rem 1rem;font-weight:800;text-decoration:none;box-shadow:var(--shadow);z-index:40}
-.wa-float.wa-left{right:auto;left:1rem}
-.wa-float:hover{color:#fff;background:#1ebe5b}
+.wa-float{position:fixed;right:max(1rem,env(safe-area-inset-right));bottom:max(1rem,env(safe-area-inset-bottom));width:3.5rem;height:3.5rem;display:grid;place-items:center;padding:0;background:#25D366;color:#fff;border-radius:50%;text-decoration:none;box-shadow:var(--shadow);z-index:40;animation:wa-pulse 2s ease-out infinite}
+.wa-float svg{width:1.75rem;height:1.75rem;display:block}
+.wa-float.wa-left{right:auto;left:max(1rem,env(safe-area-inset-left))}
+.wa-float.wa-checkout{bottom:max(5rem,calc(env(safe-area-inset-bottom) + 4rem))}
+.wa-float:hover,.wa-float:focus-visible{color:#fff;background:#1ebe5b}
+.wa-float:focus-visible{outline:2px solid #0f172a;outline-offset:3px}
+@keyframes wa-pulse{0%{box-shadow:0 0 0 0 rgba(37,211,102,.55)}70%{box-shadow:0 0 0 12px rgba(37,211,102,0)}100%{box-shadow:0 0 0 0 rgba(37,211,102,0)}}
+@media(prefers-reduced-motion:reduce){.wa-float{animation:none}}
 .muted{color:var(--muted)}.center{text-align:center}.mt{margin-top:1rem}.hidden{display:none!important}
 .spinner{width:1.5rem;height:1.5rem;border:3px solid #cbd5e1;border-top-color:var(--brand);border-radius:50%;animation:sp 1s linear infinite;margin:2rem auto}@keyframes sp{to{transform:rotate(360deg)}}
 .toast{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:#0f172a;color:#fff;padding:.75rem 1.1rem;border-radius:12px;z-index:100;box-shadow:var(--shadow)}
