@@ -1893,6 +1893,7 @@ function renderPublicHtml(file, opts = {}) {
   const head = buildHead({ title, description, canonical, image, name, jsonLd, nonce: opts.nonce, ogType });
   html = html.replace('</head>', () => head + '\n</head>');
   html = injectGtm(html, opts.nonce);
+  html = injectPaymentTrust(html, file);
   return injectWhatsApp(html, file, opts);
 }
 function gtmHeadScript(nonce, id) {
@@ -1908,6 +1909,35 @@ function injectGtm(html, nonce) {
   if (/<meta\s+charset=/i.test(html)) html = html.replace(/<meta\s+charset="[^"]*"\s*>/i, (m) => m + '\n' + head);
   else html = html.replace(/<head[^>]*>/i, (m) => m + '\n' + head);
   html = html.replace(/<body[^>]*>/i, (m) => m + '\n' + gtmNoscript(GTM_ID));
+  return html;
+}
+
+function paymentLogoList() {
+  const logos = [];
+  // Stripe Checkout (modo payment, sin restringir payment_method_types) acepta
+  // Visa, Mastercard y, por defecto, American Express, salvo que se desactive en el panel de Stripe.
+  if (stripeEnabled()) {
+    logos.push({ src: '/img/visa.svg', alt: 'Visa', width: 60, height: 40 });
+    logos.push({ src: '/img/mastercard.svg', alt: 'Mastercard', width: 60, height: 40 });
+    logos.push({ src: '/img/amex.svg', alt: 'American Express', width: 72, height: 40 });
+  }
+  if (paypalConfig().enabled) logos.push({ src: '/img/paypal.svg', alt: 'PayPal', width: 72, height: 40 });
+  if (conektaEnabled()) logos.push({ src: '/img/spei.svg', alt: 'SPEI', width: 64, height: 40 });
+  logos.push({ src: '/img/transferencia.svg', alt: 'Transferencia bancaria', width: 120, height: 40 });
+  return logos;
+}
+function paymentBadgesUl() {
+  return '<ul class="pay-badges">' + paymentLogoList().map((l) =>
+    `<li><img src="${escHtml(l.src)}" alt="${escHtml(l.alt)}" width="${l.width}" height="${l.height}" loading="lazy" decoding="async"></li>`
+  ).join('') + '</ul>';
+}
+function injectPaymentTrust(html, file) {
+  const footer = `<div class="container pay-trust pay-trust-footer"><p class="pay-trust-title">Pagos seguros con</p>${paymentBadgesUl()}</div>`;
+  if (/<\/footer>/i.test(html)) html = html.replace(/<\/footer>/i, () => footer + '\n</footer>');
+  if (file === 'checkout.html') {
+    const box = `<div class="pay-trust pay-trust-checkout" role="group" aria-label="Pago seguro"><p class="pay-trust-copy">🔒 Pago 100% seguro. No guardamos los datos de tu tarjeta.</p>${paymentBadgesUl()}</div>`;
+    if (/<button id="place"/.test(html)) html = html.replace(/<button id="place"/, () => box + '\n        <button id="place"');
+  }
   return html;
 }
 function waMeHref(num, text) {
