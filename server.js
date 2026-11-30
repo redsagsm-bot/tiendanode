@@ -1916,10 +1916,13 @@ function paymentLogoList() {
   const logos = [];
   // Stripe Checkout (modo payment, sin restringir payment_method_types) acepta
   // Visa, Mastercard y, por defecto, American Express, salvo que se desactive en el panel de Stripe.
+  // Apple Pay y Google Pay también aparecen en Checkout cuando la cuenta y el dispositivo lo permiten.
   if (stripeEnabled()) {
     logos.push({ src: '/img/visa.svg', alt: 'Visa', width: 60, height: 40 });
     logos.push({ src: '/img/mastercard.svg', alt: 'Mastercard', width: 60, height: 40 });
     logos.push({ src: '/img/amex.svg', alt: 'American Express', width: 72, height: 40 });
+    logos.push({ src: '/img/apple-pay.svg', alt: 'Apple Pay', width: 86, height: 40 });
+    logos.push({ src: '/img/google-pay.svg', alt: 'Google Pay', width: 86, height: 40 });
   }
   if (paypalConfig().enabled) logos.push({ src: '/img/paypal.svg', alt: 'PayPal', width: 72, height: 40 });
   if (conektaEnabled()) logos.push({ src: '/img/spei.svg', alt: 'SPEI', width: 64, height: 40 });

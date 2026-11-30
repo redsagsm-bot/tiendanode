@@ -167,7 +167,8 @@ async function main() {
     const footer = /<div class="container pay-trust pay-trust-footer">[\s\S]*?<p class="pay-trust-title">Pagos seguros con<\/p>[\s\S]*?<ul class="pay-badges">[\s\S]*?<img src="\/img\/paypal\.svg" alt="PayPal"[\s\S]*?<img src="\/img\/transferencia\.svg" alt="Transferencia bancaria"[\s\S]*?<\/ul>/.test(html);
     const onlyOneFooter = (html.match(/pay-trust-footer/g) || []).length === 1;
     const noCdn = !/cdn\.|jsdelivr|unpkg|cloudflare\.com\/ajax|logo\.clearbit|githubusercontent/i.test(html);
-    const noOld = !/apple-pay\.svg|google-pay\.svg|\/img\/stripe\.svg|pago-seguro\.svg/.test(html);
+    const noWallets = !/apple-pay\.svg|google-pay\.svg/.test(html);
+    const noOld = !/\/img\/stripe\.svg|pago-seguro\.svg/.test(html);
     let checkoutOk = true;
     if (path === '/checkout.html') {
       const beforeBtn = html.indexOf('pay-trust-checkout') !== -1 && html.indexOf('id="place"') !== -1 && html.indexOf('pay-trust-checkout') < html.indexOf('id="place"');
@@ -177,7 +178,7 @@ async function main() {
         && (html.match(/\/img\/paypal\.svg/g) || []).length === 2
         && (html.match(/\/img\/transferencia\.svg/g) || []).length === 2;
     }
-    ok(footer && onlyOneFooter && noCdn && noOld && checkoutOk, 'Logos de pago en el pie' + (path === '/checkout.html' ? ' y junto al botón de pagar' : '') + ' de ' + label);
+    ok(footer && onlyOneFooter && noCdn && noWallets && noOld && checkoutOk, 'Logos de pago en el pie' + (path === '/checkout.html' ? ' y junto al botón de pagar' : '') + ' de ' + label);
   }
   r = await pub.get('/index.html');
   ok(r.status === 301 && r.headers.get('location') === '/', '/index.html redirige 301 a /');
@@ -233,6 +234,29 @@ async function main() {
     const g = await fetch(A.base + probe); const pz = await fetch(A.base + probe, { method: 'POST' });
     const exists = g.status !== 404 || pz.status !== 404 || (await fetch(A.base + probe + '/1')).status !== 404;
     ok(exists, 'URL de fetch del frontend existe en el servidor: ' + u, [g.status, pz.status]);
+  }
+
+
+  section('Logos Apple Pay y Google Pay con Stripe');
+  const S = await startServer({
+    NODE_ENV: 'test', PAYPAL_MOCK: '1', STRIPE_SECRET_KEY: 'sk_test_logosdummy',
+    ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW, WHATSAPP: '5215512345678',
+  }, 'S');
+  const spub = client(S.base);
+  r = await spub.get('/api/config');
+  ok(r.status === 200 && r.json.stripe && r.json.stripe.enabled === true, '/api/config: Stripe activo para logos de billeteras');
+  for (const [path, label] of [['/', 'inicio'], ['/checkout.html', 'checkout']]) {
+    r = await spub.get(path);
+    const hasWallets = /\/img\/apple-pay\.svg" alt="Apple Pay"/.test(r.text) && /\/img\/google-pay\.svg" alt="Google Pay"/.test(r.text);
+    const hasCards = /\/img\/visa\.svg/.test(r.text) && /\/img\/mastercard\.svg/.test(r.text) && /\/img\/amex\.svg/.test(r.text);
+    const footer = /Pagos seguros con/.test(r.text) && /pay-trust-footer/.test(r.text);
+    const checkoutOk = path !== '/checkout.html' || (/pay-trust-checkout/.test(r.text) && (r.text.match(/\/img\/apple-pay\.svg/g) || []).length === 2 && (r.text.match(/\/img\/google-pay\.svg/g) || []).length === 2);
+    ok(r.status === 200 && hasWallets && hasCards && footer && checkoutOk, 'Apple Pay y Google Pay en ' + label + ' cuando Stripe está activo');
+  }
+  for (const a of ['/img/apple-pay.svg', '/img/google-pay.svg']) {
+    const rr = await fetch(S.base + a);
+    const t = await rr.text();
+    ok(rr.status === 200 && /image\/svg\+xml/.test(rr.headers.get('content-type') || '') && t.length > 0 && !/https?:\/\/(?!www\.w3\.org)/.test(t), 'Distintivo propio sin CDN: ' + a, rr.status);
   }
 
   section('SEO: títulos, canonical, JSON-LD, sitemap y 404');
