@@ -163,6 +163,22 @@ async function main() {
         : text.includes('Hola, tengo una duda sobre una eSIM') && text.includes('Estoy en ');
     ok(!!a && svg && onlyOne && checkoutOk && expected && /^https:\/\/wa\.me\/5215512345678\?text=/.test(href), 'Botón flotante de WhatsApp en ' + label, { href, text });
   }
+  function htmlConPagos(html, path, label) {
+    const footer = /<div class="container pay-trust pay-trust-footer">[\s\S]*?<p class="pay-trust-title">Pagos seguros con<\/p>[\s\S]*?<ul class="pay-badges">[\s\S]*?<img src="\/img\/paypal\.svg" alt="PayPal"[\s\S]*?<img src="\/img\/transferencia\.svg" alt="Transferencia bancaria"[\s\S]*?<\/ul>/.test(html);
+    const onlyOneFooter = (html.match(/pay-trust-footer/g) || []).length === 1;
+    const noCdn = !/cdn\.|jsdelivr|unpkg|cloudflare\.com\/ajax|logo\.clearbit|githubusercontent/i.test(html);
+    const noOld = !/apple-pay\.svg|google-pay\.svg|\/img\/stripe\.svg|pago-seguro\.svg/.test(html);
+    let checkoutOk = true;
+    if (path === '/checkout.html') {
+      const beforeBtn = html.indexOf('pay-trust-checkout') !== -1 && html.indexOf('id="place"') !== -1 && html.indexOf('pay-trust-checkout') < html.indexOf('id="place"');
+      checkoutOk = beforeBtn
+        && /Pago 100% seguro\. No guardamos los datos de tu tarjeta\./.test(html)
+        && /role="group" aria-label="Pago seguro"/.test(html)
+        && (html.match(/\/img\/paypal\.svg/g) || []).length === 2
+        && (html.match(/\/img\/transferencia\.svg/g) || []).length === 2;
+    }
+    ok(footer && onlyOneFooter && noCdn && noOld && checkoutOk, 'Logos de pago en el pie' + (path === '/checkout.html' ? ' y junto al botón de pagar' : '') + ' de ' + label);
+  }
   r = await pub.get('/index.html');
   ok(r.status === 301 && r.headers.get('location') === '/', '/index.html redirige 301 a /');
   const pages = [
@@ -191,12 +207,14 @@ async function main() {
     ok(!r.text.includes('{tienda}'), 'Sin placeholder {tienda} en ' + label);
     htmlConGtm(r.text, r.headers.get('content-security-policy') || '', label);
     htmlConWhatsApp(r.text, path, label);
+    htmlConPagos(r.text, path, label);
     for (const m of r.text.matchAll(/(?:src|href)="([^"#?]+\.(?:js|css|svg))"/g)) assets.add(new URL(m[1], A.base + path).pathname);
   }
   r = await pub.get('/admin/');
   ok(r.status === 200 && /admin\.js/.test(r.text), 'Página /admin/');
   ok(!/GTM-52RD5TBC|googletagmanager/.test(r.text), 'Admin no incluye GTM');
   ok(!/wa-float|data-wa-float|wa\.me\//.test(r.text), 'Admin no incluye el botón flotante de WhatsApp');
+  ok(!/pay-trust|Pagos seguros con|No guardamos los datos de tu tarjeta/.test(r.text), 'Admin no incluye logos de pago');
   for (const m of r.text.matchAll(/(?:src|href)="([^"#?]+\.(?:js|css|svg))"/g)) assets.add(new URL(m[1], A.base + '/admin/').pathname);
   r = await fetch(A.base + '/admin'); ok(r.redirected || r.url.endsWith('/admin/'), '/admin redirige a /admin/');
   const apiUrls = new Set();

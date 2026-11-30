@@ -86,7 +86,15 @@ fieldset{border:1px solid var(--border);border-radius:var(--radius);padding:1rem
 .spinner{width:1.5rem;height:1.5rem;border:3px solid #cbd5e1;border-top-color:var(--brand);border-radius:50%;animation:sp 1s linear infinite;margin:2rem auto}@keyframes sp{to{transform:rotate(360deg)}}
 .toast{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:#0f172a;color:#fff;padding:.75rem 1.1rem;border-radius:12px;z-index:100;box-shadow:var(--shadow)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
-.pay-badges{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:1.2rem;margin-bottom:.4rem}.pay-badges img{height:36px;width:auto;border-radius:8px;display:block}
+.pay-trust{margin:.75rem 0 0}
+.pay-trust-title{margin:0 0 .5rem;font-size:.85rem;font-weight:600;color:#94a3b8}
+.pay-trust-copy{margin:0 0 .55rem;font-size:.9rem;color:var(--text)}
+.pay-trust-checkout{margin:1rem 0 0}
+.pay-badges{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;list-style:none;margin:0;padding:0}
+.pay-badges li{margin:0;padding:0;list-style:none}
+.pay-badges img{height:40px;width:auto;border-radius:6px;display:block}
+.pay-trust-footer{margin-top:1.4rem;margin-bottom:.2rem;padding-right:4.5rem}
+@media(max-width:40rem){.site-footer{padding-bottom:5.5rem}}
 .reviews{background:#fff}
 .reviews-grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 .review-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:1.25rem;box-shadow:var(--shadow)}
