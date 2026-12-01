@@ -15,6 +15,7 @@ const { createStripeClient, verifyWebhook } = require('./lib/stripe');
 const { createConektaClient, createMockConektaClient, extractSpeiMethod, verifyWebhookSignature, normalizePem, buildSpeiOrderPayload } = require('./lib/conekta');
 const { createVisitTracker, parseIgnoredIps, visitasEnabled } = require('./lib/visitas');
 const { imageSizeFile, optimizeFile } = require('./lib/images');
+const { writeFaviconAssets } = require('./lib/favicon-assets');
 
 // ---------------------------------------------------------------- Config
 const ROOT = __dirname;
@@ -24,6 +25,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const QR_DIR = path.join(DATA_DIR, 'qr');
 for (const d of [DATA_DIR, UPLOAD_DIR, QR_DIR]) fs.mkdirSync(d, { recursive: true });
+writeFaviconAssets(PUBLIC_DIR);
 
 const num = (v, d) => { if (v === undefined || v === null || v === '') return d; const n = Number(v); return Number.isFinite(n) ? n : d; };
 const PORT = num(process.env.PORT, 3000);
@@ -1820,7 +1822,11 @@ function shareImage(cfg) {
   return absoluteUrl('/img/favicon.svg');
 }
 function buildHead({ title, description, canonical, image, name, jsonLd, nonce, ogType }) {
-  const lines = ['<link rel="icon" href="/favicon.ico" sizes="any">'];
+  const lines = [
+    '<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">',
+    '<link rel="icon" href="/img/favicon.svg" type="image/svg+xml">',
+    '<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">',
+  ];
   if (canonical) lines.push(`<link rel="canonical" href="${escHtml(canonical)}">`);
   lines.push(`<meta property="og:type" content="${ogType || 'website'}">`);
   lines.push('<meta property="og:locale" content="es_MX">');
@@ -2041,8 +2047,10 @@ function serveFile(req, res, root, urlPath) {
     if (err) return notFound(req, res);
     if (st.isDirectory()) { res.writeHead(301, { Location: '/' }); return res.end(); }
     const ext = path.extname(full).toLowerCase();
+    const base = path.basename(full);
+    const icon = ext === '.ico' || /^(favicon\.svg|apple-touch-icon\.png|icon-192\.png|icon-512\.png)$/.test(base);
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': st.size,
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300' });
+      'Cache-Control': ext === '.html' ? 'no-cache' : (icon ? 'public, max-age=86400' : 'public, max-age=300') });
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(full).pipe(res);
   });
