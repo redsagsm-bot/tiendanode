@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0b5fff"/><path d="M20 12h18l10 10v30H20z" fill="#fff"/><rect x="26" y="30" width="16" height="14" rx="2" fill="#00b894"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="eSIMGO.MX">
+  <rect width="64" height="64" rx="14" fill="#0b5fff"/>
+  <path fill="#fff" d="M20 11h18l11 11v26a5 5 0 0 1-5 5H20a5 5 0 0 1-5-5V16a5 5 0 0 1 5-5z"/>
+  <g fill="#00b894">
+    <rect x="21.5" y="27" width="8.5" height="6.2" rx="1.2"/>
+    <rect x="32" y="27" width="8.5" height="6.2" rx="1.2"/>
+    <rect x="21.5" y="35.2" width="8.5" height="6.2" rx="1.2"/>
+    <rect x="32" y="35.2" width="8.5" height="6.2" rx="1.2"/>
+    <rect x="21.5" y="43.4" width="8.5" height="6.2" rx="1.2"/>
+    <rect x="32" y="43.4" width="8.5" height="6.2" rx="1.2"/>
+  </g>
+</svg>

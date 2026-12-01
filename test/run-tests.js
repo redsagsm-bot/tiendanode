@@ -180,6 +180,12 @@ async function main() {
     }
     ok(footer && onlyOneFooter && noCdn && noWallets && noOld && checkoutOk, 'Logos de pago en el pie' + (path === '/checkout.html' ? ' y junto al botón de pagar' : '') + ' de ' + label);
   }
+  function htmlConFavicon(html, label) {
+    const ico = /<link rel="icon" href="\/favicon\.ico" sizes="16x16 32x32 48x48">/.test(html);
+    const svg = /<link rel="icon" href="\/img\/favicon\.svg" type="image\/svg\+xml">/.test(html);
+    const apple = /<link rel="apple-touch-icon" href="\/apple-touch-icon\.png" sizes="180x180">/.test(html);
+    ok(ico && svg && apple, 'Favicon (ico, SVG y apple-touch) en ' + label);
+  }
   r = await pub.get('/index.html');
   ok(r.status === 301 && r.headers.get('location') === '/', '/index.html redirige 301 a /');
   const pages = [
@@ -209,6 +215,7 @@ async function main() {
     htmlConGtm(r.text, r.headers.get('content-security-policy') || '', label);
     htmlConWhatsApp(r.text, path, label);
     htmlConPagos(r.text, path, label);
+    htmlConFavicon(r.text, label);
     for (const m of r.text.matchAll(/(?:src|href)="([^"#?]+\.(?:js|css|svg))"/g)) assets.add(new URL(m[1], A.base + path).pathname);
   }
   r = await pub.get('/admin/');
@@ -291,6 +298,16 @@ async function main() {
   ok(r.status === 404 && /site-header/.test(r.text) && /<h1>Página no encontrada<\/h1>/.test(r.text), '404 genérico usa el layout');
   r = await pub.get('/favicon.ico');
   ok(r.status === 200 && /icon/.test(r.headers.get('content-type') || '') && r.text.length > 100, 'favicon.ico responde');
+  ok(/public, max-age=86400/.test(r.headers.get('cache-control') || ''), 'favicon.ico se cachea un día');
+  r = await pub.get('/img/favicon.svg');
+  ok(r.status === 200 && /image\/svg\+xml/.test(r.headers.get('content-type') || '') && /#0b5fff/.test(r.text) && /#00b894/.test(r.text), 'favicon.svg con colores de la marca');
+  ok(/public, max-age=86400/.test(r.headers.get('cache-control') || ''), 'favicon.svg se cachea un día');
+  for (const [path, type, minLen] of [['/apple-touch-icon.png', 'image/png', 1000], ['/icon-192.png', 'image/png', 1000], ['/icon-512.png', 'image/png', 1000]]) {
+    const rr = await fetch(A.base + path);
+    const buf = Buffer.from(await rr.arrayBuffer());
+    ok(rr.status === 200 && (rr.headers.get('content-type') || '').includes(type) && buf.length >= minLen && buf[0] === 0x89 && buf[1] === 0x50, 'Icono PNG disponible: ' + path, { status: rr.status, len: buf.length, type: rr.headers.get('content-type') });
+    ok(/public, max-age=86400/.test(rr.headers.get('cache-control') || ''), 'Caché de un día en ' + path);
+  }
   r = await pub.get('/sitemap.xml');
   ok(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(r.text) && /aviso-privacidad\.html/.test(r.text) && /terminos\.html/.test(r.text) && /devoluciones\.html/.test(r.text) && /\/guias</.test(r.text) && /guias\/que-es-una-esim-mexico\.html/.test(r.text) && /producto\.html\?id=1/.test(r.text), 'sitemap con lastmod, legales, guías y productos');
   r = await pub.get('/guias/');
