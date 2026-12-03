@@ -34,11 +34,34 @@
   }
 
   const KEY = 'carrito_v1';
+  const validLada = (v) => /^\d{2,3}$/.test(String(v || ''));
+  const itemLadaName = (name, lada) => (lada ? `${name} (LADA ${lada})` : name);
+  const sameLine = (i, id, lada) => i.id === id && (i.lada || '') === (lada || '');
   const Cart = {
-    get() { try { const c = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(c) ? c.filter((i) => i && Number.isInteger(i.id) && i.qty > 0) : []; } catch { return []; } },
+    get() {
+      try {
+        const c = JSON.parse(localStorage.getItem(KEY) || '[]');
+        if (!Array.isArray(c)) return [];
+        return c.filter((i) => i && Number.isInteger(i.id) && i.qty > 0 && (i.lada == null || i.lada === '' || validLada(i.lada)))
+          .map((i) => (validLada(i.lada) ? { id: i.id, qty: i.qty, lada: String(i.lada) } : { id: i.id, qty: i.qty }));
+      } catch { return []; }
+    },
     save(items) { localStorage.setItem(KEY, JSON.stringify(items)); Cart.badge(); },
-    add(id, qty = 1) { const c = Cart.get(); const it = c.find((i) => i.id === id); if (it) it.qty = Math.min(10, it.qty + qty); else c.push({ id, qty: Math.min(10, qty) }); Cart.save(c); },
-    set(id, qty) { let c = Cart.get(); if (qty <= 0) c = c.filter((i) => i.id !== id); else { const it = c.find((i) => i.id === id); if (it) it.qty = Math.min(10, qty); } Cart.save(c); },
+    add(id, qty = 1, opts = {}) {
+      const lada = validLada(opts.lada) ? String(opts.lada) : '';
+      const c = Cart.get();
+      const it = c.find((i) => sameLine(i, id, lada));
+      if (it) it.qty = Math.min(10, it.qty + qty);
+      else c.push(lada ? { id, qty: Math.min(10, qty), lada } : { id, qty: Math.min(10, qty) });
+      Cart.save(c);
+    },
+    set(id, qty, opts = {}) {
+      const lada = validLada(opts.lada) ? String(opts.lada) : '';
+      let c = Cart.get();
+      if (qty <= 0) c = c.filter((i) => !sameLine(i, id, lada));
+      else { const it = c.find((i) => sameLine(i, id, lada)); if (it) it.qty = Math.min(10, qty); }
+      Cart.save(c);
+    },
     clear() { Cart.save([]); },
     count() { return Cart.get().reduce((s, i) => s + i.qty, 0); },
     badge() { document.querySelectorAll('[data-cart-count]').forEach((b) => { b.textContent = String(Cart.count()); }); },
@@ -73,7 +96,9 @@
         h('h3', {}, h('a', { href: 'producto.html?id=' + p.id, style: { color: 'inherit', textDecoration: 'none' }, text: p.name })),
         h('div', { class: 'price', text: money(p.price) }),
         h('div', { class: 'actions' },
-          h('button', { class: 'btn sm', type: 'button', disabled: out, onclick: () => { Cart.add(p.id, 1); toast('Agregado al carrito'); }, text: out ? 'Agotado' : 'Agregar' }),
+          p.pedirLada && !out
+            ? h('a', { class: 'btn sm', href: 'producto.html?id=' + p.id, text: 'Elegir LADA' })
+            : h('button', { class: 'btn sm', type: 'button', disabled: out, onclick: () => { Cart.add(p.id, 1); toast('Agregado al carrito'); }, text: out ? 'Agotado' : 'Agregar' }),
           h('a', { class: 'btn sm secondary', href: 'producto.html?id=' + p.id, text: 'Ver detalle' }))));
   }
 
@@ -147,7 +172,7 @@
   document.addEventListener('DOMContentLoaded', layout);
   const typeLabel = (t, long) => (t === 'esim' ? (long ? 'eSIM (digital)' : 'eSIM') : t === 'electronicos' ? 'Electrónicos' : (long ? 'SIM física (chip)' : 'SIM física'));
   const isPhysical = (t) => t === 'sim' || t === 'electronicos';
-  window.App = { typeLabel, isPhysical, h, money, clear, $, api, Cart, config, productCard, thumb, toast, notice, waLink, carrierColor };
+  window.App = { typeLabel, isPhysical, h, money, clear, $, api, Cart, config, productCard, thumb, toast, notice, waLink, carrierColor, validLada, itemLadaName };
 })();
 // Carga del SDK de PayPal bajo demanda (client-id viene de /api/config).
 App.loadPayPal = (clientId) => new Promise((resolve, reject) => {

@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, 
   type TEXT NOT NULL CHECK(type IN ('esim','sim','electronicos')), price INTEGER NOT NULL CHECK(price >= 0),
   description TEXT NOT NULL DEFAULT '', data_amount TEXT NOT NULL DEFAULT '', validity_days INTEGER NOT NULL DEFAULT 0,
   image TEXT NOT NULL DEFAULT '', stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), active INTEGER NOT NULL DEFAULT 1,
-  featured INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+  featured INTEGER NOT NULL DEFAULT 0, pedir_lada INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, phone TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, number TEXT UNIQUE NOT NULL, token TEXT NOT NULL,
   customer_id INTEGER REFERENCES customers(id), name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL, address TEXT,
@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, number TEXT UNIQUE NOT
   email_sent_at TEXT);
 CREATE TABLE IF NOT EXISTS order_items(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
   product_id INTEGER NOT NULL REFERENCES products(id), name TEXT NOT NULL, carrier TEXT, type TEXT NOT NULL,
-  qty INTEGER NOT NULL CHECK(qty > 0), unit_price INTEGER NOT NULL);
+  qty INTEGER NOT NULL CHECK(qty > 0), unit_price INTEGER NOT NULL, lada TEXT);
 CREATE TABLE IF NOT EXISTS esim_codes(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id),
   code TEXT UNIQUE NOT NULL, lpa TEXT, qr_file TEXT, status TEXT NOT NULL DEFAULT 'disponible'
   CHECK(status IN ('disponible','reservado','asignado')), reserved_order_id INTEGER, order_item_id INTEGER REFERENCES order_items(id),
@@ -129,6 +129,19 @@ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_conekta ON orders(conekta_
   }
 }
 
+
+// LADA por producto: el cliente indica la clave de área que le interesa (2 o 3 dígitos).
+{
+  const pcols = db.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
+  if (!pcols.includes('pedir_lada')) {
+    db.exec('ALTER TABLE products ADD COLUMN pedir_lada INTEGER NOT NULL DEFAULT 0');
+    // Producto 9 en producción: eSIM Telcel con ladas de todo México. Solo al agregar la columna, para no reactivar si el admin lo apaga después.
+    db.prepare('UPDATE products SET pedir_lada = 1 WHERE id = 9 AND deleted = 0').run();
+  }
+  const icols = db.prepare('PRAGMA table_info(order_items)').all().map((c) => c.name);
+  if (!icols.includes('lada')) db.exec('ALTER TABLE order_items ADD COLUMN lada TEXT');
+}
+
 // Customer accounts: add password support
 db.exec(`CREATE TABLE IF NOT EXISTS customer_sessions(id TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, csrf TEXT NOT NULL, expires_at INTEGER NOT NULL);`);
 if (!db.prepare("PRAGMA table_info(customers)").all().some(c => c.name === 'pass_hash')) {
@@ -140,6 +153,20 @@ const nowIso = () => new Date().toISOString();
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const fail = (s, m, e) => { throw new HttpError(s, m, e); };
 // Productos físicos: llevan stock propio, dirección y envío (a diferencia de la eSIM, que se entrega con código).
+
+function parseLada(v, { required = false, productName = '' } = {}) {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) {
+    if (required) fail(400, 'Indica la clave LADA que te interesa' + (productName ? ` para "${productName}"` : '') + '.');
+    return '';
+  }
+  if (!/^\d{2,3}$/.test(s)) fail(400, 'La clave LADA debe ser de 2 o 3 dígitos (ej. 55, 33, 81).');
+  return s;
+}
+function itemLadaLabel(it) {
+  const lada = it && it.lada ? String(it.lada) : '';
+  return lada ? `${it.name} (LADA ${lada})` : it.name;
+}
 const isPhysical = (t) => t === 'sim' || t === 'electronicos';
 const TYPE_LABEL = { esim: 'eSIM', sim: 'SIM física', electronicos: 'Electrónicos' };
 let inTx = false;
@@ -280,7 +307,7 @@ function scheduleVisitAlert(req) {
 function orderSummary(orderId) {
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   const items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(orderId);
-  return { o, items, lines: items.map((i) => `- ${i.qty} x ${i.name}`).join('\n'), total: '$' + (o.total / 100).toFixed(2) + ' MXN' };
+  return { o, items, lines: items.map((i) => `- ${i.qty} x ${itemLadaLabel(i)}`).join('\n'), total: '$' + (o.total / 100).toFixed(2) + ' MXN' };
 }
 function notifyLowStock(items) {
   if (!telegramEnabled()) return;
@@ -482,7 +509,8 @@ function productOut(p, admin = false) {
   const stock = p.type === 'esim' ? availStmt.get(p.id).n : p.stock;
   const dims = p.image ? fileDims(p.image) : null;
   const o = { id: p.id, name: p.name, carrier: p.carrier, type: p.type, price: p.price, description: p.description,
-    dataAmount: p.data_amount, validityDays: p.validity_days, image: p.image ? '/uploads/' + p.image : '', stock, featured: !!p.featured };
+    dataAmount: p.data_amount, validityDays: p.validity_days, image: p.image ? '/uploads/' + p.image : '', stock, featured: !!p.featured,
+    pedirLada: !!p.pedir_lada };
   if (dims) { o.imageWidth = dims.width; o.imageHeight = dims.height; }
   if (admin) { o.active = !!p.active; o.createdAt = p.created_at; }
   return o;
@@ -516,6 +544,7 @@ function productInput(b, partial = false) {
   if (has('stock')) out.stock = int(b.stock ?? 0, { min: 0, max: 1e6, name: 'Stock' });
   if (has('active')) out.active = b.active === false || b.active === 0 || b.active === '0' ? 0 : 1;
   if (has('featured')) out.featured = b.featured ? 1 : 0;
+  if (has('pedirLada')) out.pedir_lada = b.pedirLada ? 1 : 0;
   if (b.image !== undefined) {
     if (b.image === '' || b.image === null) out.image = '';
     else { const m = /^(?:\/uploads\/)?([a-f0-9]{32}\.(?:png|jpg|webp|gif))$/.exec(String(b.image)); if (!m) fail(400, 'Imagen inválida'); out.image = m[1]; }
@@ -569,11 +598,13 @@ function createOrder(b) {
 }
 function createOrderTx(b) {
   if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > 30) fail(400, 'El carrito está vacío o es inválido');
-  const merged = new Map();
+  const rawLines = [];
   for (const it of b.items) {
-    const id = int(it && it.id, { min: 1, name: 'Producto' });
-    const qty = int(it && it.qty, { min: 1, max: 10, name: 'Cantidad' });
-    merged.set(id, Math.min(10, (merged.get(id) || 0) + qty));
+    rawLines.push({
+      id: int(it && it.id, { min: 1, name: 'Producto' }),
+      qty: int(it && it.qty, { min: 1, max: 10, name: 'Cantidad' }),
+      lada: it && it.lada,
+    });
   }
   const c = b.customer || {};
   const name = str(c.name, { min: 2, max: 100, name: 'Nombre' });
@@ -585,12 +616,17 @@ function createOrderTx(b) {
   if (method === 'spei' && !conektaEnabled()) fail(400, 'La transferencia SPEI no está disponible. Elige otro método de pago.');
   expireOrders();
   return tx(() => {
-    const products = [];
-    for (const [id, qty] of merged) {
-      const p = db.prepare('SELECT * FROM products WHERE id = ? AND active = 1 AND deleted = 0').get(id);
+    const merged = new Map();
+    for (const line of rawLines) {
+      const p = db.prepare('SELECT * FROM products WHERE id = ? AND active = 1 AND deleted = 0').get(line.id);
       if (!p) fail(400, 'Un producto del carrito ya no está disponible');
-      products.push({ p, qty });
+      const lada = p.pedir_lada ? parseLada(line.lada, { required: true, productName: p.name }) : '';
+      const key = p.id + '|' + lada;
+      const prev = merged.get(key);
+      if (prev) prev.qty = Math.min(10, prev.qty + line.qty);
+      else merged.set(key, { p, qty: line.qty, lada });
     }
+    const products = [...merged.values()];
     const needsShipping = products.some((x) => isPhysical(x.p.type));
     let address = null;
     if (needsShipping) {
@@ -622,9 +658,9 @@ function createOrderTx(b) {
       payment_method, created_at, expires_at, reserved) VALUES(?,?,?,?,?,?,?,?,?,?, 'pendiente_pago', ?, ?, ?, 1)`)
       .run(number, token, cust.id, name, email, phone, address ? JSON.stringify(address) : null, subtotal, shipping, total, method, nowIso(), expires);
     const orderId = Number(o.lastInsertRowid);
-    for (const { p, qty } of products) {
-      db.prepare('INSERT INTO order_items(order_id, product_id, name, carrier, type, qty, unit_price) VALUES(?,?,?,?,?,?,?)')
-        .run(orderId, p.id, p.name, p.carrier, p.type, qty, p.price);
+    for (const { p, qty, lada } of products) {
+      db.prepare('INSERT INTO order_items(order_id, product_id, name, carrier, type, qty, unit_price, lada) VALUES(?,?,?,?,?,?,?,?)')
+        .run(orderId, p.id, p.name, p.carrier, p.type, qty, p.price, lada || null);
       if (isPhysical(p.type)) {
         const r = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?').run(qty, p.id, qty);
         if (r.changes !== 1) fail(409, `Sin existencias suficientes de "${p.name}"`);
@@ -659,7 +695,7 @@ async function attachSpeiPayment(orderRow) {
     if (o.conekta_order_id && o.spei_clabe) return { spei: speiPublic(o), first: false };
     if (o.status !== 'pendiente_pago') fail(409, 'El pedido ya no está pendiente de pago');
     if (o.expires_at < Date.now()) fail(409, 'La reserva de tu pedido expiró. Vuelve a hacer tu pedido.');
-    const items = itemsStmt.all(o.id);
+    const items = itemsStmt.all(o.id).map((it) => ({ ...it, name: itemLadaLabel(it) }));
     let address = null;
     if (o.address) { try { address = JSON.parse(o.address); } catch { address = null; } }
     const payload = buildSpeiOrderPayload({
@@ -768,7 +804,7 @@ const mask = (s) => (s.length <= 4 ? '••••' : '••••••' + s.s
 function orderPublic(o, reveal) {
   const cfg = storeConfig();
   const items = itemsStmt.all(o.id).map((it) => ({
-    name: it.name, carrier: it.carrier, type: it.type, qty: it.qty, unitPrice: it.unit_price,
+    name: it.name, carrier: it.carrier, type: it.type, qty: it.qty, unitPrice: it.unit_price, lada: it.lada || '',
     codes: it.type === 'esim' && o.paid_at && reveal && o.status !== 'reembolsado' ? codesFor(it.id, true) : [],
   }));
   return {
@@ -815,7 +851,7 @@ async function sendDeliveryEmail(orderId, force = false) {
   const lines = [fillTpl(tx.intro, vars), '', `Pedido: ${o.number}`, `Estado: ${pub.statusLabel}`,
     `Total: $${(o.total / 100).toFixed(2)} MXN`, ''];
   for (const it of pub.items) {
-    lines.push(`• ${it.qty} x ${it.name}`);
+    lines.push(`• ${it.qty} x ${itemLadaLabel(it)}`);
     for (const c of it.codes) { if (c.manual) { lines.push('   Tu código de activación eSIM te llegará por correo en breve.'); continue; } lines.push(`   Código de activación: ${c.code}`); if (c.lpa) lines.push(`   LPA: ${c.lpa}`); }
   }
   if (pub.tracking) lines.push('', `Guía de envío: ${pub.tracking} ${pub.shipCarrier}`);
@@ -1043,7 +1079,7 @@ route('POST', '/api/stripe/crear', async ({ body, req }) => {
   const base = stripeBase(req);
   const link = `${base}/gracias.html?n=${encodeURIComponent(o.number)}&t=${encodeURIComponent(o.token)}`;
   const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id').all(o.id);
-  const line_items = items.map((it) => ({ quantity: it.qty, price_data: { currency: 'mxn', unit_amount: it.unit_price, product_data: { name: String(it.name).slice(0, 200) } } }));
+  const line_items = items.map((it) => ({ quantity: it.qty, price_data: { currency: 'mxn', unit_amount: it.unit_price, product_data: { name: String(itemLadaLabel(it)).slice(0, 200) } } }));
   if (o.shipping > 0) line_items.push({ quantity: 1, price_data: { currency: 'mxn', unit_amount: o.shipping, product_data: { name: 'Envío' } } });
   const sess = await stripeCall((c) => c.createCheckoutSession({
     mode: 'payment', line_items, client_reference_id: o.number, customer_email: o.email,
@@ -1338,8 +1374,8 @@ admin('GET', '/api/admin/dashboard', () => {
 admin('GET', '/api/admin/productos', ({ query }) => ({ productos: listProducts({ ...query, sort: query.sort || 'recientes' }, true) }));
 admin('POST', '/api/admin/productos', ({ body }) => {
   const p = productInput(body);
-  const r = db.prepare(`INSERT INTO products(name, carrier, type, price, description, data_amount, validity_days, image, stock, active, featured, created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(p.name, p.carrier, p.type, p.price, p.description, p.data_amount, p.validity_days, p.image || '', p.stock, p.active, p.featured, nowIso());
+  const r = db.prepare(`INSERT INTO products(name, carrier, type, price, description, data_amount, validity_days, image, stock, active, featured, pedir_lada, created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(p.name, p.carrier, p.type, p.price, p.description, p.data_amount, p.validity_days, p.image || '', p.stock, p.active, p.featured, p.pedir_lada ?? 0, nowIso());
   return { producto: productOut(db.prepare('SELECT * FROM products WHERE id = ?').get(r.lastInsertRowid), true) };
 });
 admin('PUT', '/api/admin/productos/:id', ({ body, params }) => {
@@ -1426,7 +1462,7 @@ admin('DELETE', '/api/admin/inventario/:id', ({ params }) => {
 
 // ---- Admin: orders
 function orderAdmin(o) {
-  const items = itemsStmt.all(o.id).map((it) => ({ id: it.id, name: it.name, carrier: it.carrier, type: it.type, qty: it.qty, unitPrice: it.unit_price,
+  const items = itemsStmt.all(o.id).map((it) => ({ id: it.id, name: it.name, carrier: it.carrier, type: it.type, qty: it.qty, unitPrice: it.unit_price, lada: it.lada || '',
     codes: it.type === 'esim' ? codesFor(it.id, false) : [] }));
   return { id: o.id, number: o.number, status: o.status, statusLabel: STATUS_LABEL[o.status] || o.status, name: o.name, email: o.email, phone: o.phone,
     address: o.address ? JSON.parse(o.address) : null, subtotal: o.subtotal, shipping: o.shipping, total: o.total, paymentMethod: o.payment_method,
@@ -1730,7 +1766,7 @@ function productDetailHtml(p) {
   const color = CARRIER_COLORS[p.carrier] || '#475569';
   const img = p.image ? `<img src="${escHtml(p.image)}" alt="${escHtml(p.name)}"${dimAttrs(p)} loading="eager" decoding="async" fetchpriority="high">` : '';
   const caption = escHtml(p.carrier) + (p.dataAmount ? ' · ' + escHtml(p.dataAmount) : '');
-  return `<div class="product-detail"><div class="thumb" style="--c:${color}"><span>${caption}</span>${img}</div><div><p class="meta"><span class="tag ${p.type === 'esim' ? 'esim' : 'sim'}">${kind}</span> <span class="tag">${escHtml(p.carrier)}</span></p><h1>${escHtml(p.name)}</h1><p class="price">${escHtml(formatMxn(p.price))}</p><p class="muted">Precio con IVA incluido.</p><ul>${bits.join('')}</ul><p class="product-desc">${escHtml(p.description || '')}</p></div></div>`;
+  return `<div class="product-detail"><div class="thumb" style="--c:${color}"><span>${caption}</span>${img}</div><div><p class="meta"><span class="tag ${p.type === 'esim' ? 'esim' : 'sim'}">${kind}</span> <span class="tag">${escHtml(p.carrier)}</span></p><h1>${escHtml(p.name)}</h1><p class="price">${escHtml(formatMxn(p.price))}</p><p class="muted">Precio con IVA incluido.</p><ul>${bits.join('')}</ul><p class="product-desc">${escHtml(p.description || '')}</p>${p.pedirLada ? '<div class="field lada-field"><label for="lada">Clave LADA que te interesa</label><input id="lada" name="lada" inputmode="numeric" pattern="\\d{2,3}" maxlength="3" required autocomplete="off" aria-describedby="lada-help"><p id="lada-help" class="muted">Ej. 55 CDMX, 33 Guadalajara, 81 Monterrey; sujeto a disponibilidad</p></div>' : ''}</div></div>`;
 }
 function featuredProducts() {
   let list = listProducts({ featured: '1' });

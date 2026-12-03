@@ -20,17 +20,23 @@ document.addEventListener('DOMContentLoaded', async () => {
       const p = products.get(it.id);
       subtotal += p.price * it.qty; if (App.isPhysical(p.type)) sim = true;
       const over = it.qty > p.stock; if (over) problem = true;
+      const needLada = !!p.pedirLada;
+      const missingLada = needLada && !App.validLada(it.lada);
+      if (missingLada) problem = true;
+      const lineOpts = { lada: it.lada };
       box.append(h('div', { class: 'cart-item' },
         h('div', {}, h('a', { href: 'producto.html?id=' + p.id, text: p.name }),
+          it.lada ? h('div', { class: 'muted', text: 'LADA ' + it.lada }) : null,
           h('div', { class: 'muted', text: App.typeLabel(p.type) + ' · ' + money(p.price) + ' c/u' }),
+          missingLada ? h('div', { class: 'tag out' }, h('a', { href: 'producto.html?id=' + p.id, text: 'Falta la clave LADA: elígela en la ficha del producto' })) : null,
           over ? h('div', { class: 'tag out', text: p.stock < 1 ? 'Agotado' : 'Solo hay ' + p.stock + ' disponibles' }) : null),
         h('div', { style: { textAlign: 'right' } },
           h('strong', { text: money(p.price * it.qty) }),
           h('div', { class: 'qty', style: { marginTop: '.4rem' } },
-            h('button', { type: 'button', 'aria-label': 'Menos', onclick: () => { Cart.set(p.id, it.qty - 1); render(); }, text: '−' }),
+            h('button', { type: 'button', 'aria-label': 'Menos', onclick: () => { Cart.set(p.id, it.qty - 1, lineOpts); render(); }, text: '−' }),
             h('span', { text: String(it.qty) }),
-            h('button', { type: 'button', 'aria-label': 'Más', onclick: () => { Cart.set(p.id, it.qty + 1); render(); }, text: '+' })),
-          h('div', {}, h('button', { type: 'button', class: 'btn sm secondary', style: { marginTop: '.4rem' }, onclick: () => { Cart.set(p.id, 0); render(); }, text: 'Quitar' })))));
+            h('button', { type: 'button', 'aria-label': 'Más', onclick: () => { Cart.set(p.id, it.qty + 1, lineOpts); render(); }, text: '+' })),
+          h('div', {}, h('button', { type: 'button', class: 'btn sm secondary', style: { marginTop: '.4rem' }, onclick: () => { Cart.set(p.id, 0, lineOpts); render(); }, text: 'Quitar' })))));
     }
     const ship = sim ? cfg.shippingCost || 0 : 0;
     $('#subtotal').textContent = money(subtotal);
