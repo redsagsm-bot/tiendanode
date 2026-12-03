@@ -66,6 +66,7 @@ fieldset{border:1px solid var(--border);border-radius:var(--radius);padding:1rem
 .product-detail .thumb img{width:100%;height:auto;max-height:420px;object-fit:contain;border-radius:12px;background:#fff}
 .product-detail .price{font-size:1.8rem;font-weight:800;margin:.2rem 0}
 .product-desc{white-space:pre-line}
+.lada-field{margin:1rem 0 .75rem;max-width:28rem}.lada-field input{max-width:9rem;letter-spacing:.08em}
 .legal-placeholder{background:#fff;border:1px dashed #cbd5e1;border-radius:12px;padding:.75rem 1rem;margin:.4rem 0}
 .legal h2{margin-top:1.6rem}
 .radio-card{display:flex;gap:.7rem;align-items:flex-start;border:2px solid var(--border);border-radius:12px;padding:.8rem;margin-bottom:.6rem;cursor:pointer;background:#fff}

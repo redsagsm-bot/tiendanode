@@ -176,6 +176,7 @@
       description: h('textarea', { rows: 4, maxlength: 3000, value: p ? p.description || '' : '' }),
       codes: h('textarea', { rows: 5, placeholder: 'Un código por línea. Opcional: código,LPA' }),
       active: h('input', { type: 'checkbox', checked: p ? p.active : true }), featured: h('input', { type: 'checkbox', checked: p ? p.featured : false }),
+      pedirLada: h('input', { type: 'checkbox', checked: p ? !!p.pedirLada : false }),
       file: h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif' }),
     };
     f.type.value = p ? p.type : 'esim';
@@ -195,12 +196,12 @@
       field('Nombre', f.name), h('div', { class: 'row two' }, field('Compañía', f.carrier), field('Tipo', f.type)),
       h('div', { class: 'row three' }, field('Precio (MXN, IVA incluido)', f.price), field('Datos', f.dataAmount), field('Vigencia (días)', f.validityDays)),
       stockField, codesField, field('Descripción', f.description),
-      h('div', { class: 'inline' }, h('label', { class: 'inline' }, f.active, ' Visible en la tienda'), h('label', { class: 'inline' }, f.featured, ' Destacado')),
+      h('div', { class: 'inline' }, h('label', { class: 'inline' }, f.active, ' Visible en la tienda'), h('label', { class: 'inline' }, f.featured, ' Destacado'), h('label', { class: 'inline' }, f.pedirLada, ' Pedir clave LADA al cliente')),
       field('Imagen (PNG, JPG, WEBP o GIF, máx. 8 MB)', f.file), preview,
       image ? h('button', { class: 'btn sm secondary', type: 'button', onclick: () => { image = ''; clear(preview); }, text: 'Quitar imagen' }) : null, m);
     const d = dialog(p ? 'Editar producto' : 'Nuevo producto', body, h('button', { class: 'btn', type: 'button', onclick: async () => {
       const data = { name: f.name.value.trim(), carrier: f.carrier.value.trim(), type: f.type.value, price: f.price.value, dataAmount: f.dataAmount.value.trim(),
-        validityDays: Number(f.validityDays.value || 0), stock: Number(f.stock.value || 0), description: f.description.value, active: f.active.checked, featured: f.featured.checked, image };
+        validityDays: Number(f.validityDays.value || 0), stock: Number(f.stock.value || 0), description: f.description.value, active: f.active.checked, featured: f.featured.checked, pedirLada: f.pedirLada.checked, image };
       try {
         const r = await api(p ? '/api/admin/productos/' + p.id : '/api/admin/productos', p ? 'PUT' : 'POST', data);
         let msg = 'Producto guardado';
@@ -307,7 +308,7 @@
       o.tracking ? h('p', { text: `Guía: ${o.tracking} ${o.shipCarrier}` }) : null,
       o.paypalOrderId ? h('p', { class: 'muted', text: `PayPal orden ${o.paypalOrderId}${o.paypalCaptureId ? ' · captura ' + o.paypalCaptureId : ''}` }) : null,
       o.conektaOrderId || o.speiClabe ? h('p', { class: 'muted', text: `Conekta ${o.conektaOrderId || ''}${o.speiBank ? ' · ' + o.speiBank : ''}${o.speiClabe ? ' · CLABE ' + o.speiClabe : ''}` }) : null,
-      h('div', { class: 'table-wrap' }, h('table', {}, h('tbody', {}, o.items.map((i) => h('tr', {}, h('td', { text: `${i.qty} × ${i.name}` }), h('td', { text: money(i.unitPrice * i.qty) }),
+      h('div', { class: 'table-wrap' }, h('table', {}, h('tbody', {}, o.items.map((i) => h('tr', {}, h('td', { text: `${i.qty} × ${i.name}${i.lada ? ' (LADA ' + i.lada + ')' : ''}` }), h('td', { text: money(i.unitPrice * i.qty) }),
         h('td', { text: i.type === 'esim' ? (i.codes.length ? i.codes.map((c) => c.code).join(', ') : 'Sin códigos asignados') : (i.type === 'electronicos' ? 'Electrónicos' : 'SIM física') })))),
         h('tr', {}, h('td', { text: 'Envío' }), h('td', { text: money(o.shipping) }), h('td')), h('tr', {}, h('th', { text: 'Total' }), h('th', { text: money(o.total) }), h('th')))),
       h('p', { class: 'mt' }, 'Enlace privado del cliente: ', h('input', { readonly: true, value: enlace, onfocus: (e) => e.target.select() })),

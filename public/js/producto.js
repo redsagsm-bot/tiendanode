@@ -12,6 +12,38 @@ document.addEventListener('DOMContentLoaded', async () => {
     let qty = 1;
     const qv = h('span', { text: '1', 'aria-live': 'polite' });
     const setQ = (n) => { qty = Math.max(1, Math.min(10, Math.min(p.stock || 1, n))); qv.textContent = String(qty); };
+    const needLada = !!p.pedirLada;
+    const ladaInput = !out && needLada ? h('input', { id: 'lada', name: 'lada', inputmode: 'numeric', pattern: '\\d{2,3}', maxlength: '3', required: true, autocomplete: 'off', 'aria-describedby': 'lada-help' }) : null;
+    const readLada = () => {
+      if (!needLada) return '';
+      const v = String(ladaInput.value || '').replace(/\D/g, '').slice(0, 3);
+      ladaInput.value = v;
+      if (!App.validLada(v)) {
+        ladaInput.setCustomValidity('Indica una clave LADA de 2 o 3 dígitos, por ejemplo 55, 33 o 81.');
+        ladaInput.reportValidity();
+        return null;
+      }
+      ladaInput.setCustomValidity('');
+      return v;
+    };
+    const addToCart = () => {
+      const lada = readLada();
+      if (needLada && lada == null) return false;
+      Cart.add(p.id, qty, lada ? { lada } : {});
+      return true;
+    };
+    const buy = out ? h('p', { class: 'notice', text: 'Este producto está agotado por el momento. Escríbenos para avisarte cuando vuelva.' }) :
+      h('div', {},
+        needLada ? h('div', { class: 'field lada-field' },
+          h('label', { for: 'lada', text: 'Clave LADA que te interesa' }),
+          ladaInput,
+          h('p', { id: 'lada-help', class: 'muted', text: 'Ej. 55 CDMX, 33 Guadalajara, 81 Monterrey; sujeto a disponibilidad' })) : null,
+        h('div', { style: { display: 'flex', gap: '.75rem', alignItems: 'center', flexWrap: 'wrap' } },
+          h('div', { class: 'qty', role: 'group', 'aria-label': 'Cantidad' },
+            h('button', { type: 'button', 'aria-label': 'Menos', onclick: () => setQ(qty - 1), text: '−' }), qv,
+            h('button', { type: 'button', 'aria-label': 'Más', onclick: () => setQ(qty + 1), text: '+' })),
+          h('button', { class: 'btn', type: 'button', onclick: () => { if (addToCart()) toast('Agregado al carrito'); }, text: 'Agregar al carrito' }),
+          h('a', { class: 'btn green', href: 'carrito.html', onclick: (e) => { if (!addToCart()) e.preventDefault(); }, text: 'Comprar ahora' })));
     clear(box).append(h('div', { class: 'product-detail' },
       thumb(p, { loading: 'eager' }),
       h('div', {},
@@ -25,13 +57,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           h('li', { text: p.type === 'esim' ? 'Entrega: inmediata por código QR al confirmar tu pago' : 'Entrega: envío a domicilio con número de guía' }),
           h('li', { text: out ? 'Agotado' : p.stock <= 5 ? `¡Últimas ${p.stock} piezas!` : 'Disponible' })),
         h('p', { style: { whiteSpace: 'pre-line' }, text: p.description || '' }),
-        out ? h('p', { class: 'notice', text: 'Este producto está agotado por el momento. Escríbenos para avisarte cuando vuelva.' }) :
-          h('div', { style: { display: 'flex', gap: '.75rem', alignItems: 'center', flexWrap: 'wrap' } },
-            h('div', { class: 'qty', role: 'group', 'aria-label': 'Cantidad' },
-              h('button', { type: 'button', 'aria-label': 'Menos', onclick: () => setQ(qty - 1), text: '−' }), qv,
-              h('button', { type: 'button', 'aria-label': 'Más', onclick: () => setQ(qty + 1), text: '+' })),
-            h('button', { class: 'btn', type: 'button', onclick: () => { Cart.add(p.id, qty); toast('Agregado al carrito'); }, text: 'Agregar al carrito' }),
-            h('a', { class: 'btn green', href: 'carrito.html', onclick: () => Cart.add(p.id, qty), text: 'Comprar ahora' })))));
+        buy)));
   } catch (e) {
     if (e.status !== 404 && box.querySelector('h1')) return;
     clear(box).append(h('p', { class: 'notice err', text: e.status === 404 ? 'Este producto no existe o ya no está disponible.' : e.message }));

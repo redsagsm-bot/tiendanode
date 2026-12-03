@@ -14,10 +14,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   const needsShip = items.some((i) => App.isPhysical(products.get(i.id).type));
   const subtotal = items.reduce((s, i) => s + products.get(i.id).price * i.qty, 0);
   const ship = needsShip ? cfg.shippingCost || 0 : 0;
+  const missingLada = items.filter((i) => products.get(i.id).pedirLada && !App.validLada(i.lada));
   clear(summary).append(
-    ...items.map((i) => { const p = products.get(i.id); return h('div', { class: 'summary-line' }, h('span', { text: `${i.qty} × ${p.name}` }), h('span', { text: money(p.price * i.qty) })); }),
+    ...items.map((i) => { const p = products.get(i.id); return h('div', { class: 'summary-line' }, h('span', { text: `${i.qty} × ${App.itemLadaName(p.name, i.lada)}` }), h('span', { text: money(p.price * i.qty) })); }),
     h('div', { class: 'summary-line' }, h('span', { text: 'Envío' }), h('span', { text: needsShip ? money(ship) : 'Sin envío' })),
     h('div', { class: 'summary-line total' }, h('span', { text: 'Total' }), h('span', { text: money(subtotal + ship) })));
+  if (missingLada.length) {
+    notice(msg, 'Falta la clave LADA de un producto. Vuelve a la ficha, indícala y agrégalo de nuevo al carrito.');
+    form.classList.add('hidden'); return;
+  }
   if (needsShip) {
     $('#address-box').classList.remove('hidden');
     for (const id of ['a-street', 'a-colonia', 'a-cp', 'a-city', 'a-state']) $('#' + id).required = true;
