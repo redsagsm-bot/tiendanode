@@ -110,6 +110,7 @@ async function main() {
   ok(r.json.conekta && r.json.conekta.enabled === false, '/api/config: Conekta desactivado sin llave ni mock');
   ok(!JSON.stringify(r.json).includes('BEGIN PUBLIC KEY') && !/key_/.test(JSON.stringify(r.json)), '/api/config no expone llaves de Conekta');
   ok(Array.isArray(r.json.estados) && r.json.estados.length === 32, '/api/config incluye los 32 estados');
+  ok(r.json.tiktokPixelId === 'DC98URBC77UAR4RFDM7G', '/api/config expone el ID de píxel de TikTok por defecto');
 
   section('Cabeceras de seguridad y archivos estáticos');
   r = await pub.get('/');
@@ -118,6 +119,7 @@ async function main() {
   ok(/paypal\.com/.test(csp) && /frame-ancestors 'none'/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), 'CSP permite PayPal y no permite scripts inline');
   ok(/googletagmanager\.com/.test(csp) && /google-analytics\.com/.test(csp) && /googleads\.g\.doubleclick\.net/.test(csp) && /www\.google\.com/.test(csp) && /google\.com\.mx/.test(csp), 'CSP permite Google Tag Manager, Analytics y Ads');
   ok(/script-src[^;]*googletagmanager\.com/.test(csp) && /img-src[^;]*googletagmanager\.com/.test(csp) && /connect-src[^;]*googletagmanager\.com/.test(csp) && /frame-src[^;]*googletagmanager\.com/.test(csp), 'CSP incluye GTM en script-src, img-src, connect-src y frame-src');
+  ok(/script-src[^;]*analytics\.tiktok\.com/.test(csp) && /img-src[^;]*analytics\.tiktok\.com/.test(csp) && /connect-src[^;]*analytics\.tiktok\.com/.test(csp), 'CSP permite analytics.tiktok.com en script-src, img-src y connect-src');
   ok(r.headers.get('x-content-type-options') === 'nosniff' && !!r.headers.get('referrer-policy') && !!r.headers.get('x-frame-options'), 'nosniff, Referrer-Policy y X-Frame-Options presentes');
   for (const bad of ['/../server.js', '/%2e%2e/server.js', '/..%2fserver.js', '/css/..%2f..%2fserver.js', '/.env', '/%2eenv', '/js/%00.js', '/admin/../server.js', '/uploads/../store.db', '/uploads/..%2fstore.db', '/uploads/session_secret.txt', '/package.json', '/data/store.db']) {
     const rr = await fetch(A.base + bad);
@@ -147,6 +149,14 @@ async function main() {
     const posEndHead = html.toLowerCase().indexOf('</head>');
     const highInHead = posHead !== -1 && posEndHead !== -1 && posHead < posEndHead;
     ok(headOk && highInHead && bodyOk, 'GTM en head (con nonce) y noscript tras body en ' + label);
+  }
+  function htmlConTiktok(html, csp, label) {
+    const nonce = (csp.match(/'nonce-([^']+)'/) || [])[1];
+    const headOk = !!(nonce && html.includes('<script nonce="' + nonce + '">') && html.includes("ttq.load('DC98URBC77UAR4RFDM7G')") && html.includes('ttq.page()') && /analytics\.tiktok\.com\/i18n\/pixel\/events\.js/.test(html));
+    const posHead = html.indexOf('analytics.tiktok.com/i18n/pixel/events.js');
+    const posEndHead = html.toLowerCase().indexOf('</head>');
+    const highInHead = posHead !== -1 && posEndHead !== -1 && posHead < posEndHead;
+    ok(headOk && highInHead, 'Píxel de TikTok en head (con nonce) en ' + label);
   }
   function htmlConWhatsApp(html, path, label) {
     const a = html.match(/<a class="wa-float[^"]*" data-wa-float href="(https:\/\/wa\.me\/5215512345678\?text=[^"]+)" target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp">/);
@@ -213,6 +223,7 @@ async function main() {
     ok(htmlSinInlinePeligroso(r.text), 'Sin scripts ni handlers inline en ' + label);
     ok(!r.text.includes('{tienda}'), 'Sin placeholder {tienda} en ' + label);
     htmlConGtm(r.text, r.headers.get('content-security-policy') || '', label);
+    htmlConTiktok(r.text, r.headers.get('content-security-policy') || '', label);
     htmlConWhatsApp(r.text, path, label);
     htmlConPagos(r.text, path, label);
     htmlConFavicon(r.text, label);
@@ -221,6 +232,7 @@ async function main() {
   r = await pub.get('/admin/');
   ok(r.status === 200 && /admin\.js/.test(r.text), 'Página /admin/');
   ok(!/GTM-52RD5TBC|googletagmanager/.test(r.text), 'Admin no incluye GTM');
+  ok(!/ttq\.load|analytics\.tiktok\.com/.test(r.text), 'Admin no incluye el píxel de TikTok');
   ok(!/wa-float|data-wa-float|wa\.me\//.test(r.text), 'Admin no incluye el botón flotante de WhatsApp');
   ok(!/pay-trust|Pagos seguros con|No guardamos los datos de tu tarjeta/.test(r.text), 'Admin no incluye logos de pago');
   for (const m of r.text.matchAll(/(?:src|href)="([^"#?]+\.(?:js|css|svg))"/g)) assets.add(new URL(m[1], A.base + '/admin/').pathname);
@@ -243,6 +255,13 @@ async function main() {
     ok(exists, 'URL de fetch del frontend existe en el servidor: ' + u, [g.status, pz.status]);
   }
 
+
+  section('Píxel de TikTok desactivado por entorno');
+  const TT = await startServer({ NODE_ENV: 'test', TIKTOK_PIXEL_ID: '0' }, 'TT');
+  r = await client(TT.base).get('/');
+  ok(!/ttq\.load|DC98URBC77UAR4RFDM7G/.test(r.text), 'TIKTOK_PIXEL_ID=0 no inyecta el píxel');
+  ok(/analytics\.tiktok\.com/.test(r.headers.get('content-security-policy') || ''), 'CSP sigue permitiendo analytics.tiktok.com si se reactiva el píxel');
+  TT.child.kill();
 
   section('Logos Apple Pay y Google Pay con Stripe');
   const S = await startServer({
@@ -620,6 +639,22 @@ async function main() {
   ok(r.json.clientes.length >= 2 && r.json.clientes.some((c) => c.email === 'cliente@ejemplo.com' && c.gastado > 0), 'Clientes con total gastado');
   r = await adm.put('/api/admin/ajustes', { storeName: 'Mi Tienda Prueba', whatsapp: '5215512345678', shippingCost: '89.90', bankInfo: 'CLABE 000000000000000000', contactEmail: 'hola@ejemplo.com' });
   ok(r.status === 200, 'Guardar ajustes');
+  r = await adm.get('/api/admin/ajustes');
+  ok(r.json.tiktokPixelId === 'DC98URBC77UAR4RFDM7G' && r.json.tiktokPixelFromEnv === false, 'Ajustes muestran el píxel de TikTok por defecto');
+  r = await adm.put('/api/admin/ajustes', { tiktokPixelId: 'no vale!' });
+  ok(r.status === 400, 'ID de píxel de TikTok inválido → 400');
+  r = await adm.put('/api/admin/ajustes', { tiktokPixelId: '0' });
+  ok(r.status === 200, 'Desactivar píxel de TikTok desde admin');
+  r = await pub.get('/');
+  ok(!/ttq\.load/.test(r.text), 'Sin píxel de TikTok en páginas públicas cuando está en 0');
+  r = await adm.put('/api/admin/ajustes', { tiktokPixelId: 'ABCDEFGH12345678' });
+  ok(r.status === 200, 'Guardar un ID de píxel de TikTok personalizado');
+  r = await pub.get('/');
+  ok(r.text.includes("ttq.load('ABCDEFGH12345678')"), 'El HTML público usa el ID guardado en ajustes');
+  r = await adm.put('/api/admin/ajustes', { tiktokPixelId: '' });
+  ok(r.status === 200, 'Vaciar el ID restaura el píxel por defecto');
+  r = await pub.get('/');
+  ok(r.text.includes("ttq.load('DC98URBC77UAR4RFDM7G')"), 'Al vaciar el ajuste vuelve el ID por defecto');
   r = await adm.put('/api/admin/ajustes', { whatsapp: 'abc' });
   ok(r.status === 400, 'WhatsApp inválido → 400');
   r = await adm.put('/api/admin/ajustes', { paypal: { mode: 'sandbox', clientId: 'CLIENTE_ID_DE_PRUEBA', secret: 'SECRETO_SUPER_PRIVADO_123' } });
@@ -992,7 +1027,7 @@ async function browserTests(A) {
     const msg = JSON.parse(ev.data);
     if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
     if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.exception ? msg.params.exceptionDetails.exception.description : msg.params.exceptionDetails.text);
-    if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error' && !/paypal\.com|favicon|\/api\/admin\/me|googletagmanager|google-analytics|doubleclick|googleadservices|google\.com/.test(msg.params.entry.url || '')) errors.push(msg.params.entry.text + ' ' + (msg.params.entry.url || ''));
+    if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error' && !/paypal\.com|favicon|\/api\/admin\/me|googletagmanager|google-analytics|doubleclick|googleadservices|google\.com|tiktok\.com/.test(msg.params.entry.url || '')) errors.push(msg.params.entry.text + ' ' + (msg.params.entry.url || ''));
     if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') errors.push(msg.params.args.map((a) => a.value || a.description).join(' '));
   };
   const send = (method, params = {}) => new Promise((res) => { const id = ++seq; pending.set(id, res); ws.send(JSON.stringify({ id, method, params })); });
@@ -1012,23 +1047,30 @@ async function browserTests(A) {
     const pid = await evalJs('fetch("/api/productos?carrier=AT%26T").then(r=>r.json()).then(j=>j.productos[0].id)');
     await nav('/producto.html?id=' + pid);
     ok(await waitFor('[...document.querySelectorAll("#detail button")].some(b => b.textContent === "Agregar al carrito")'), 'Navegador: detalle de producto');
+    ok(await evalJs('(window.__ttqEvents||[]).some(e=>e&&e.event==="ViewContent")'), 'Navegador: ViewContent de TikTok en la ficha');
     await evalJs('localStorage.clear(); [...document.querySelectorAll("#detail button")].find(b=>b.textContent==="Agregar al carrito").click(); true');
     ok(await evalJs('JSON.parse(localStorage.getItem("carrito_v1"))[0].qty === 1'), 'Navegador: agregar al carrito (localStorage)');
+    ok(await evalJs('(window.__ttqEvents||[]).some(e=>e&&e.event==="AddToCart"&&e.params&&e.params.currency==="MXN")'), 'Navegador: AddToCart de TikTok');
     await nav('/carrito.html');
     ok(await waitFor('document.querySelectorAll("#items .cart-item").length === 1 && document.querySelector("[data-cart-count]").textContent === "1"'), 'Navegador: carrito muestra el producto y el contador');
     await nav('/checkout.html');
     ok(await waitFor('!!document.querySelector("input[name=payment][value=paypal]")'), 'Navegador: checkout ofrece PayPal');
+    ok(await evalJs('(window.__ttqEvents||[]).some(e=>e&&e.event==="InitiateCheckout")'), 'Navegador: InitiateCheckout de TikTok');
     await evalJs(`(()=>{const f=document.getElementById("checkout-form").elements;f.name.value="Navegador Prueba";f.email.value="nav@ejemplo.com";f.phone.value="5511112222";f.payment.value="paypal";document.getElementById("place").click();return true})()`);
     ok(await waitFor('!!document.getElementById("mock-pay")'), 'Navegador: pedido creado y paso de pago visible');
+    ok(await evalJs('(window.__ttqEvents||[]).some(e=>e&&e.event==="AddPaymentInfo")'), 'Navegador: AddPaymentInfo de TikTok al confirmar el pedido');
     await evalJs('document.getElementById("mock-pay").click(); true');
     ok(await waitFor('location.pathname.endsWith("gracias.html") && document.querySelectorAll(".code-box").length >= 1', 8000), 'Navegador: tras pagar, la página de gracias muestra el código eSIM');
     ok(await evalJs('document.body.textContent.includes("Entregado")'), 'Navegador: estado "Entregado"');
     const purchase = await evalJs(`(()=>{const ev=(window.dataLayer||[]).filter(e=>e&&e.event==='purchase');const p=ev[0]||{};return {count:ev.length,id:p.transaction_id,currency:p.currency,value:p.value,once:!!(p.transaction_id&&localStorage.getItem('gtm_purchase_'+p.transaction_id))};})()`);
     ok(purchase && purchase.count === 1 && purchase.id && purchase.currency === 'MXN' && typeof purchase.value === 'number' && purchase.value > 0 && purchase.once, 'Navegador: dataLayer purchase una vez (pesos, MXN)', purchase);
+    const ttPay = await evalJs(`(()=>{const ev=(window.__ttqEvents||[]).filter(e=>e&&e.event==='CompletePayment');const p=ev[0]||{};return {count:ev.length,event_id:p.event_id,currency:p.params&&p.params.currency,value:p.params&&p.params.value,type:p.params&&p.params.content_type,once:!!(p.event_id&&localStorage.getItem('ttq_complete_'+p.event_id))};})()`);
+    ok(ttPay && ttPay.count === 1 && ttPay.event_id && ttPay.event_id === purchase.id && ttPay.currency === 'MXN' && typeof ttPay.value === 'number' && ttPay.value > 0 && ttPay.type === 'product' && ttPay.once, 'Navegador: CompletePayment de TikTok una vez (event_id del pedido)', ttPay);
     const thanksPath = await evalJs('location.pathname + location.search');
     await nav(thanksPath);
     ok(await waitFor('document.querySelectorAll(".code-box").length >= 1', 8000), 'Navegador: gracias recarga el pedido');
     ok(await evalJs('(window.dataLayer||[]).filter(e=>e&&e.event==="purchase").length===0'), 'Navegador: purchase no se duplica al recargar gracias');
+    ok(await evalJs('(window.__ttqEvents||[]).filter(e=>e&&e.event==="CompletePayment").length===0'), 'Navegador: CompletePayment no se duplica al recargar gracias');
     // Pago manual con SIM física
     const sid2 = await evalJs('fetch("/api/productos?type=sim").then(r=>r.json()).then(j=>j.productos[0].id)');
     await evalJs(`localStorage.setItem("carrito_v1", JSON.stringify([{id:${sid2},qty:1}])); true`);
@@ -1036,6 +1078,7 @@ async function browserTests(A) {
     await waitFor('!document.getElementById("address-box").classList.contains("hidden") && document.querySelectorAll("#a-state option").length > 30');
     await evalJs(`(()=>{const f=document.getElementById("checkout-form").elements;f.street.value="Calle 1 #2";f.colonia.value="Centro";f.cp.value="44100";f.city.value="Guadalajara";f.state.value="Jalisco";f.payment.value="manual";document.getElementById("place").click();return true})()`);
     ok(await waitFor('location.pathname.endsWith("gracias.html") && document.body.textContent.includes("Instrucciones de pago")', 8000), 'Navegador: pago manual con dirección muestra instrucciones');
+    ok(await evalJs('(window.__ttqEvents||[]).filter(e=>e&&e.event==="CompletePayment").length===0'), 'Navegador: CompletePayment no se dispara en un pedido pendiente de pago');
     // Contacto
     await nav('/contacto.html');
     await evalJs(`(()=>{const f=document.getElementById("contact-form").elements;f.name.value="Nav";f.email.value="nav@ejemplo.com";f.message.value="Mensaje desde el navegador";document.querySelector("#contact-form button").click();return true})()`);
