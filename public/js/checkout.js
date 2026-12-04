@@ -23,6 +23,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     notice(msg, 'Falta la clave LADA de un producto. Vuelve a la ficha, indícala y agrégalo de nuevo al carrito.');
     form.classList.add('hidden'); return;
   }
+  const cartParams = () => App.tiktokCartParams(items, (i) => products.get(i.id), subtotal + ship);
+  App.trackTikTok('InitiateCheckout', cartParams());
   if (needsShip) {
     $('#address-box').classList.remove('hidden');
     for (const id of ['a-street', 'a-colonia', 'a-cp', 'a-city', 'a-state']) $('#' + id).required = true;
@@ -57,6 +59,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btn = $('#place'); btn.disabled = true; btn.textContent = 'Procesando…';
     try {
       const r = await api('/api/pedidos', { method: 'POST', body });
+      App.trackTikTok('AddPaymentInfo', cartParams());
       localStorage.setItem('cliente_v1', JSON.stringify(body.customer));
       localStorage.setItem('ultimo_pedido', JSON.stringify({ n: r.number, t: r.token }));
       Cart.clear();

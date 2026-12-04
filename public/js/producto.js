@@ -29,7 +29,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const addToCart = () => {
       const lada = readLada();
       if (needLada && lada == null) return false;
-      Cart.add(p.id, qty, lada ? { lada } : {});
+      Cart.add(p.id, qty, lada ? { lada, product: p } : { product: p });
       return true;
     };
     const buy = out ? h('p', { class: 'notice', text: 'Este producto está agotado por el momento. Escríbenos para avisarte cuando vuelva.' }) :
@@ -58,6 +58,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           h('li', { text: out ? 'Agotado' : p.stock <= 5 ? `¡Últimas ${p.stock} piezas!` : 'Disponible' })),
         h('p', { style: { whiteSpace: 'pre-line' }, text: p.description || '' }),
         buy)));
+    App.trackTikTok('ViewContent', App.tiktokProductParams(p, 1));
   } catch (e) {
     if (e.status !== 404 && box.querySelector('h1')) return;
     clear(box).append(h('p', { class: 'notice err', text: e.status === 404 ? 'Este producto no existe o ya no está disponible.' : e.message }));
