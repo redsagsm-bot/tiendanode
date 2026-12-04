@@ -341,6 +341,7 @@
     const f = { storeName: h('input', { value: s.storeName, maxlength: 80 }), contactEmail: h('input', { type: 'email', value: s.contactEmail, maxlength: 160 }), whatsapp: h('input', { value: s.whatsapp, maxlength: 20, placeholder: '5215512345678' }),
       shippingCost: h('input', { type: 'number', step: '0.01', min: '0', value: (s.shippingCost / 100).toFixed(2) }), bankInfo: h('textarea', { rows: 4, maxlength: 2000, value: s.bankInfo }),
       emailIntro: h('textarea', { rows: 3, maxlength: 2000, value: s.email.intro }), emailInstructions: h('textarea', { rows: 4, maxlength: 2000, value: s.email.instructions }), emailSignature: h('textarea', { rows: 2, maxlength: 2000, value: s.email.signature }),
+      tiktokPixelId: h('input', { value: s.tiktokPixelId || '', maxlength: 32, placeholder: s.tiktokPixelDefault || 'DC98URBC77UAR4RFDM7G', autocomplete: 'off' }),
       ppMode: h('select', {}, h('option', { value: 'sandbox', text: 'Sandbox (pruebas)' }), h('option', { value: 'live', text: 'Live (producción)' })), ppClient: h('input', { value: s.paypal.clientId, maxlength: 200, autocomplete: 'off' }),
       ppSecret: h('input', { type: 'password', maxlength: 200, autocomplete: 'new-password', placeholder: s.paypal.secretSet ? 'Guardado: ' + s.paypal.secretMasked + ' (deja vacío para conservar)' : 'Secret de PayPal' }) };
     let logo = s.logo || '';
@@ -373,6 +374,7 @@
     });
     f.ppMode.value = s.paypal.mode;
     if (s.paypal.fromEnv) [f.ppMode, f.ppClient, f.ppSecret].forEach((x) => { x.disabled = true; });
+    if (s.tiktokPixelFromEnv) f.tiktokPixelId.disabled = true;
     const tgm = msgBox();
     const testTo = h('input', { type: 'email', placeholder: 'correo@ejemplo.com', value: s.contactEmail, style: { width: 'auto' } }), tm = msgBox();
     clear(main).append(h('h1', { text: 'Ajustes' }),
@@ -382,7 +384,9 @@
             h('button', { class: 'btn sm secondary', type: 'button', onclick: () => { logo = ''; clear(logoPrev); show(m, 'Logotipo quitado: pulsa "Guardar ajustes"', 'info'); }, text: 'Quitar logotipo' }),
             field('Banner de la página de inicio: agrega hasta 6 imágenes (puedes elegir varias a la vez) y se mueven solas (PNG, JPG, WEBP o GIF, máx. 8 MB c/u; ideal 1600×500)', banFile), banList,
             h('div', { class: 'row two' }, field('Correo de contacto', f.contactEmail), field('WhatsApp (con lada, ej. 5215512345678)', f.whatsapp)),
-            field('Costo de envío para SIM física (MXN)', f.shippingCost), field('Instrucciones para transferencia / depósito', f.bankInfo)),
+            field('Costo de envío para SIM física (MXN)', f.shippingCost), field('Instrucciones para transferencia / depósito', f.bankInfo),
+            field('Píxel de TikTok (ID)', f.tiktokPixelId),
+            s.tiktokPixelFromEnv ? h('p', { class: 'muted', text: 'Configurado con la variable TIKTOK_PIXEL_ID en Railway.' }) : h('p', { class: 'muted', text: 'Se usa en las páginas públicas. Déjalo vacío para el valor por defecto; escribe 0 para desactivarlo.' })),
           h('div', { class: 'panel mt' }, h('h2', { text: 'PayPal' }),
             s.paypal.fromEnv ? h('p', { class: 'notice info', text: 'PayPal está configurado con variables de entorno (PAYPAL_CLIENT_ID / PAYPAL_SECRET). Para cambiarlo edítalas en Railway.' }) : null,
             s.paypal.mock ? h('p', { class: 'notice', text: 'Modo de PRUEBAS: PayPal simulado.' }) : null,
@@ -391,6 +395,7 @@
               h('button', { class: 'btn sm secondary', type: 'button', onclick: async () => { try { const r = await api('/api/admin/paypal-test', 'POST'); show(m, 'Conexión con PayPal correcta' + (r.mode ? ' (' + r.mode + ')' : ''), 'ok'); } catch (e) { show(m, e.message); } }, text: 'Probar conexión PayPal' }))),
           m, h('button', { class: 'btn mt', type: 'button', onclick: async () => {
             const body = { logo, banners, storeName: f.storeName.value.trim(), contactEmail: f.contactEmail.value.trim(), whatsapp: f.whatsapp.value.trim(), shippingCost: f.shippingCost.value, bankInfo: f.bankInfo.value, emailIntro: f.emailIntro.value, emailInstructions: f.emailInstructions.value, emailSignature: f.emailSignature.value };
+            if (!s.tiktokPixelFromEnv) body.tiktokPixelId = f.tiktokPixelId.value.trim();
             if (!s.paypal.fromEnv) { body.paypal = { mode: f.ppMode.value, clientId: f.ppClient.value.trim() }; if (f.ppSecret.value) body.paypal.secret = f.ppSecret.value.trim(); }
             try { await api('/api/admin/ajustes', 'PUT', body); toast('Ajustes guardados'); go('ajustes'); } catch (e) { show(m, e.message); }
           }, text: 'Guardar ajustes' })),

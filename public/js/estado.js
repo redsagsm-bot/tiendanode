@@ -17,11 +17,21 @@ document.addEventListener('DOMContentLoaded', async () => {
   function trackPurchase(o) {
     if (!o || !o.number || !PAID.has(o.status)) return;
     const key = 'gtm_purchase_' + o.number;
-    try { if (localStorage.getItem(key)) return; } catch { /* */ }
+    const ttKey = 'ttq_complete_' + o.number;
+    let already = false;
+    try { already = !!localStorage.getItem(key); } catch { /* */ }
     const value = Math.round(Number(o.total) || 0) / 100;
-    window.dataLayer = window.dataLayer || [];
-    dataLayer.push({ event: 'purchase', transaction_id: o.number, value, currency: 'MXN' });
-    try { localStorage.setItem(key, '1'); } catch { /* */ }
+    if (!already) {
+      window.dataLayer = window.dataLayer || [];
+      dataLayer.push({ event: 'purchase', transaction_id: o.number, value, currency: 'MXN' });
+      try { localStorage.setItem(key, '1'); } catch { /* */ }
+    }
+    let ttAlready = false;
+    try { ttAlready = !!localStorage.getItem(ttKey); } catch { /* */ }
+    if (!ttAlready) {
+      App.trackTikTok('CompletePayment', App.tiktokCartParams(o.items || [], (it) => ({ id: it.productId, name: it.name, price: it.unitPrice, lada: it.lada }), o.total), o.number);
+      try { localStorage.setItem(ttKey, '1'); } catch { /* */ }
+    }
   }
 
   function render(o, full) {

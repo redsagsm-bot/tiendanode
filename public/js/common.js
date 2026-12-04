@@ -54,6 +54,7 @@
       if (it) it.qty = Math.min(10, it.qty + qty);
       else c.push(lada ? { id, qty: Math.min(10, qty), lada } : { id, qty: Math.min(10, qty) });
       Cart.save(c);
+      if (opts.product) trackTikTok('AddToCart', tiktokProductParams(opts.product, qty, lada));
     },
     set(id, qty, opts = {}) {
       const lada = validLada(opts.lada) ? String(opts.lada) : '';
@@ -98,7 +99,7 @@
         h('div', { class: 'actions' },
           p.pedirLada && !out
             ? h('a', { class: 'btn sm', href: 'producto.html?id=' + p.id, text: 'Elegir LADA' })
-            : h('button', { class: 'btn sm', type: 'button', disabled: out, onclick: () => { Cart.add(p.id, 1); toast('Agregado al carrito'); }, text: out ? 'Agotado' : 'Agregar' }),
+            : h('button', { class: 'btn sm', type: 'button', disabled: out, onclick: () => { Cart.add(p.id, 1, { product: p }); toast('Agregado al carrito'); }, text: out ? 'Agotado' : 'Agregar' }),
           h('a', { class: 'btn sm secondary', href: 'producto.html?id=' + p.id, text: 'Ver detalle' }))));
   }
 
@@ -172,7 +173,51 @@
   document.addEventListener('DOMContentLoaded', layout);
   const typeLabel = (t, long) => (t === 'esim' ? (long ? 'eSIM (digital)' : 'eSIM') : t === 'electronicos' ? 'Electrónicos' : (long ? 'SIM física (chip)' : 'SIM física'));
   const isPhysical = (t) => t === 'sim' || t === 'electronicos';
-  window.App = { typeLabel, isPhysical, h, money, clear, $, api, Cart, config, productCard, thumb, toast, notice, waLink, carrierColor, validLada, itemLadaName };
+  const moneyValue = (cents) => Math.round(Number(cents) || 0) / 100;
+  function tiktokProductParams(p, qty = 1, lada) {
+    const quantity = Math.max(1, Number(qty) || 1);
+    const unit = moneyValue(p && p.price);
+    return {
+      content_id: String(p && p.id != null ? p.id : ''),
+      content_type: 'product',
+      content_name: itemLadaName((p && p.name) || '', lada),
+      value: unit * quantity,
+      currency: 'MXN',
+      quantity,
+    };
+  }
+  function tiktokCartParams(lines, productOf, totalCents) {
+    const contents = [];
+    let quantity = 0;
+    for (const it of lines || []) {
+      const p = productOf ? productOf(it) : it;
+      const qty = Math.max(1, Number(it.qty) || 1);
+      quantity += qty;
+      contents.push({
+        content_id: String((p && (p.id != null ? p.id : p.productId)) || it.productId || it.id || ''),
+        content_type: 'product',
+        content_name: itemLadaName((p && p.name) || it.name || '', it.lada),
+        quantity: qty,
+        price: moneyValue((p && p.price != null) ? p.price : it.unitPrice),
+      });
+    }
+    return { contents, content_type: 'product', value: moneyValue(totalCents), currency: 'MXN', quantity };
+  }
+  function trackTikTok(event, params, eventId) {
+    const payload = Object.assign({ currency: 'MXN' }, params || {});
+    const opts = eventId ? { event_id: String(eventId) } : undefined;
+    try {
+      window.__ttqEvents = window.__ttqEvents || [];
+      window.__ttqEvents.push({ event, params: payload, event_id: eventId ? String(eventId) : '' });
+    } catch { /* */ }
+    try {
+      if (typeof ttq === 'undefined' || typeof ttq.track !== 'function') return;
+      if (opts) ttq.track(event, payload, opts);
+      else ttq.track(event, payload);
+    } catch { /* no bloquear la compra si el píxel falla */ }
+  }
+
+  window.App = { typeLabel, isPhysical, h, money, clear, $, api, Cart, config, productCard, thumb, toast, notice, waLink, carrierColor, validLada, itemLadaName, trackTikTok, tiktokProductParams, tiktokCartParams };
 })();
 // Carga del SDK de PayPal bajo demanda (client-id viene de /api/config).
 App.loadPayPal = (clientId) => new Promise((resolve, reject) => {

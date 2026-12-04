@@ -804,7 +804,7 @@ const mask = (s) => (s.length <= 4 ? '••••' : '••••••' + s.s
 function orderPublic(o, reveal) {
   const cfg = storeConfig();
   const items = itemsStmt.all(o.id).map((it) => ({
-    name: it.name, carrier: it.carrier, type: it.type, qty: it.qty, unitPrice: it.unit_price, lada: it.lada || '',
+    name: it.name, carrier: it.carrier, type: it.type, qty: it.qty, unitPrice: it.unit_price, lada: it.lada || '', productId: it.product_id,
     codes: it.type === 'esim' && o.paid_at && reveal && o.status !== 'reembolsado' ? codesFor(it.id, true) : [],
   }));
   return {
@@ -910,12 +910,30 @@ function resolveGtmId() {
 const GTM_ID = resolveGtmId();
 // Dominios de Google Tag Manager, Analytics y Ads (conversiones y píxeles).
 const GTM = GTM_ID ? ' https://www.googletagmanager.com https://*.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://www.google.com.mx https://*.google.com https://*.google.com.mx https://*.g.doubleclick.net https://*.doubleclick.net https://stats.g.doubleclick.net' : '';
+const TIKTOK_PIXEL_DEFAULT = 'DC98URBC77UAR4RFDM7G';
+function tiktokPixelIdValid(v) { return /^[A-Za-z0-9]{8,32}$/.test(String(v || '')); }
+function tiktokPixelFromEnv() { return process.env.TIKTOK_PIXEL_ID !== undefined; }
+function resolveTiktokPixelId() {
+  if (tiktokPixelFromEnv()) {
+    const v = String(process.env.TIKTOK_PIXEL_ID).trim();
+    if (!v || v === '0' || /^off$/i.test(v)) return '';
+    if (tiktokPixelIdValid(v)) return v.toUpperCase();
+    console.warn('[aviso] TIKTOK_PIXEL_ID ignorado: usa un ID de píxel (letras y números) o 0 para desactivar.');
+    return '';
+  }
+  const stored = String(setting('tiktok_pixel_id', '') || '').trim();
+  if (stored === '0' || /^off$/i.test(stored)) return '';
+  if (tiktokPixelIdValid(stored)) return stored.toUpperCase();
+  return TIKTOK_PIXEL_DEFAULT;
+}
+// Dominios del píxel de TikTok (siempre en CSP para poder activarlo en Ajustes sin reiniciar).
+const TT = ' https://analytics.tiktok.com https://*.tiktok.com';
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' https://www.paypal.com https://*.paypal.com https://*.paypalobjects.com" + TD + GTM,
+  "script-src 'self' https://www.paypal.com https://*.paypal.com https://*.paypalobjects.com" + TD + GTM + TT,
   "style-src 'self' 'unsafe-inline'" + TD,
-  "img-src 'self' data: blob: https://*.paypal.com https://*.paypalobjects.com" + TD + GTM,
-  "connect-src 'self' https://*.paypal.com https://*.paypalobjects.com" + TD + TDW + GTM,
+  "img-src 'self' data: blob: https://*.paypal.com https://*.paypalobjects.com" + TD + GTM + TT,
+  "connect-src 'self' https://*.paypal.com https://*.paypalobjects.com" + TD + TDW + GTM + TT,
   'frame-src https://*.paypal.com https://*.paypalobjects.com' + TD + GTM,
   "font-src 'self' data:" + TD,
   "media-src 'self'" + TD,
@@ -993,6 +1011,7 @@ route('GET', '/api/config', () => {
   return { ...c, currency: 'MXN', paypal: { enabled: pp.enabled, clientId: PAYPAL_MOCK ? 'test' : pp.enabled ? pp.clientId : '', mode: pp.mode, mock: PAYPAL_MOCK },
     stripe: { enabled: stripeEnabled() },
     conekta: { enabled: conektaEnabled() },
+    tiktokPixelId: resolveTiktokPixelId(),
     estados: ESTADOS, reservaMinutos: RESERVA_MIN, reservaManualHoras: RESERVA_MANUAL_H, tidio: TIDIO_KEY };
 });
 route('GET', '/api/productos', ({ query }) => ({ productos: listProducts(query) }));
@@ -1544,7 +1563,8 @@ admin('DELETE', '/api/admin/mensajes/:id', ({ params }) => { db.prepare('DELETE 
 admin('GET', '/api/admin/ajustes', () => {
   const pp = paypalConfig(), smtp = smtpConfig();
   return { ...storeConfig(), email: emailTexts(), emailDefaults: DEFAULT_EMAIL, paypal: { mode: pp.mode, clientId: pp.clientId || '', secretSet: !!pp.secret, secretMasked: pp.secret ? '••••••••' + pp.secret.slice(-4) : '',
-    fromEnv: pp.fromEnv, mock: PAYPAL_MOCK }, smtp: { configured: !!smtp, host: smtp ? smtp.host : '', from: smtp ? smtp.from : '' }, telegram: { configured: telegramEnabled() } };
+    fromEnv: pp.fromEnv, mock: PAYPAL_MOCK }, smtp: { configured: !!smtp, host: smtp ? smtp.host : '', from: smtp ? smtp.from : '' }, telegram: { configured: telegramEnabled() },
+    tiktokPixelId: resolveTiktokPixelId(), tiktokPixelFromEnv: tiktokPixelFromEnv(), tiktokPixelDefault: TIKTOK_PIXEL_DEFAULT };
 });
 admin('PUT', '/api/admin/ajustes', ({ body }) => {
   const sets = [];
@@ -1560,6 +1580,14 @@ admin('PUT', '/api/admin/ajustes', ({ body }) => {
   if (body.whatsapp !== undefined) sets.push(['whatsapp', str(body.whatsapp, { max: 20, name: 'WhatsApp (solo dígitos con lada, ej. 5215512345678)', re: /^\+?[0-9]{10,15}$/ }).replace('+', '')]);
   if (body.shippingCost !== undefined) sets.push(['shipping_cost', pesosToCents(body.shippingCost, 'Costo de envío')]);
   if (body.bankInfo !== undefined) sets.push(['bank_info', str(body.bankInfo, { max: 2000, name: 'Instrucciones de pago', multiline: true })]);
+  if (body.tiktokPixelId !== undefined) {
+    if (tiktokPixelFromEnv()) fail(400, 'El píxel de TikTok está configurado por la variable TIKTOK_PIXEL_ID; cámbialo en Railway.');
+    const v = String(body.tiktokPixelId || '').trim();
+    if (!v) sets.push(['tiktok_pixel_id', '']);
+    else if (v === '0' || /^off$/i.test(v)) sets.push(['tiktok_pixel_id', '0']);
+    else if (tiktokPixelIdValid(v)) sets.push(['tiktok_pixel_id', v.toUpperCase()]);
+    else fail(400, 'El ID del píxel de TikTok no es válido. Usa el ID de TikTok Ads o 0 para desactivarlo.');
+  }
   for (const [k, col, nm, min] of [['emailIntro', 'email_intro', 'Texto inicial del correo', 1], ['emailInstructions', 'email_instructions', 'Instrucciones del correo', 0], ['emailSignature', 'email_signature', 'Firma del correo', 1]])
     if (body[k] !== undefined) sets.push([col, str(body[k], { min, max: 2000, name: nm, multiline: true })]);
   if (body.paypal && typeof body.paypal === 'object') {
@@ -1935,6 +1963,7 @@ function renderPublicHtml(file, opts = {}) {
   const head = buildHead({ title, description, canonical, image, name, jsonLd, nonce: opts.nonce, ogType });
   html = html.replace('</head>', () => head + '\n</head>');
   html = injectGtm(html, opts.nonce);
+  html = injectTiktok(html, opts.nonce);
   html = injectPaymentTrust(html, file);
   return injectWhatsApp(html, file, opts);
 }
@@ -1951,6 +1980,25 @@ function injectGtm(html, nonce) {
   if (/<meta\s+charset=/i.test(html)) html = html.replace(/<meta\s+charset="[^"]*"\s*>/i, (m) => m + '\n' + head);
   else html = html.replace(/<head[^>]*>/i, (m) => m + '\n' + head);
   html = html.replace(/<body[^>]*>/i, (m) => m + '\n' + gtmNoscript(GTM_ID));
+  return html;
+}
+function tiktokHeadScript(nonce, id) {
+  const n = nonce ? ` nonce="${escHtml(nonce)}"` : '';
+  const pid = escHtml(id);
+  return `<script${n}>!function (w, d, t) {
+  w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(
+var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e},ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js",o=n&&n.partner;ttq._i=ttq._i||{},ttq._i[e]=[],ttq._i[e]._u=r,ttq._t=ttq._t||{},ttq._t[e]=+new Date,ttq._o=ttq._o||{},ttq._o[e]=n||{};n=document.createElement("script")
+;n.type="text/javascript",n.async=!0,n.src=r+"?sdkid="+e+"&lib="+t;e=document.getElementsByTagName("script")[0];e.parentNode.insertBefore(n,e)};
+  ttq.load('${pid}');
+  ttq.page();
+}(window, document, 'ttq');</script>`;
+}
+function injectTiktok(html, nonce) {
+  const id = resolveTiktokPixelId();
+  if (!id) return html;
+  const head = tiktokHeadScript(nonce, id);
+  if (/<meta\s+charset=/i.test(html)) html = html.replace(/<meta\s+charset="[^"]*"\s*>/i, (m) => m + '\n' + head);
+  else html = html.replace(/<head[^>]*>/i, (m) => m + '\n' + head);
   return html;
 }
 
@@ -2241,7 +2289,7 @@ server.listen(PORT, HOST, () => {
   const a = server.address();
   const pp = paypalConfig();
   console.log(`[tienda] Escuchando en http://${HOST}:${a.port}  (DATA_DIR=${DATA_DIR})`);
-  console.log(`[tienda] PayPal: ${PAYPAL_MOCK ? 'SIMULADO (solo pruebas)' : pp.enabled ? 'activo (' + pp.mode + ')' : 'no configurado'} | Stripe: ${stripeEnabled() ? 'activo' : 'no configurado'} | Conekta SPEI: ${CONEKTA_MOCK ? 'SIMULADO (solo pruebas)' : conektaEnabled() ? 'activo' : 'no configurado'} | Correo SMTP: ${smtpConfig() ? 'configurado' : 'no configurado (opcional)'} | Telegram: ${telegramEnabled() ? 'configurado' : 'no configurado (opcional)'}${telegramEnabled() ? (VISITAS_ON ? ' (visitas activas)' : ' (visitas apagadas)') : ''} | Tidio: ${TIDIO_KEY ? 'activo' : 'no configurado (opcional)'} | GTM: ${GTM_ID ? 'activo (' + GTM_ID + ')' : 'no configurado'}`);
+  console.log(`[tienda] PayPal: ${PAYPAL_MOCK ? 'SIMULADO (solo pruebas)' : pp.enabled ? 'activo (' + pp.mode + ')' : 'no configurado'} | Stripe: ${stripeEnabled() ? 'activo' : 'no configurado'} | Conekta SPEI: ${CONEKTA_MOCK ? 'SIMULADO (solo pruebas)' : conektaEnabled() ? 'activo' : 'no configurado'} | Correo SMTP: ${smtpConfig() ? 'configurado' : 'no configurado (opcional)'} | Telegram: ${telegramEnabled() ? 'configurado' : 'no configurado (opcional)'}${telegramEnabled() ? (VISITAS_ON ? ' (visitas activas)' : ' (visitas apagadas)') : ''} | Tidio: ${TIDIO_KEY ? 'activo' : 'no configurado (opcional)'} | GTM: ${GTM_ID ? 'activo (' + GTM_ID + ')' : 'no configurado'} | TikTok: ${resolveTiktokPixelId() ? 'activo (' + resolveTiktokPixelId() + ')' : 'no configurado'}`);
 });
 function shutdown() {
   console.log('[tienda] Cerrando...');
