@@ -329,6 +329,14 @@ async function main() {
   }
   r = await pub.get('/sitemap.xml');
   ok(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(r.text) && /aviso-privacidad\.html/.test(r.text) && /terminos\.html/.test(r.text) && /devoluciones\.html/.test(r.text) && /\/guias</.test(r.text) && /guias\/que-es-una-esim-mexico\.html/.test(r.text) && /producto\.html\?id=1/.test(r.text), 'sitemap con lastmod, legales, guías y productos');
+  // AdSense: ads.txt y etiqueta de cuenta en el <head> de las páginas públicas
+  r = await pub.get('/ads.txt');
+  ok(r.status === 200 && /^text\/plain/.test(r.headers.get('content-type') || '') && r.text === 'google.com, pub-2396343201941892, DIRECT, f08c47fec0942fa0\n', '/ads.txt responde 200 text/plain con la línea de AdSense', { status: r.status, type: r.headers.get('content-type'), text: r.text });
+  for (const page of ['/', '/productos.html', '/producto.html?id=1', '/contacto.html', '/aviso-privacidad.html', '/terminos.html', '/devoluciones.html', '/guias', '/guias/que-es-una-esim-mexico.html', '/carrito.html', '/cuenta.html', '/no-existe-xyz']) {
+    const rr = await pub.get(page);
+    const head = (rr.text.split('</head>')[0] || '');
+    ok(head.includes('<meta name="google-adsense-account" content="ca-pub-2396343201941892">') && !/adsbygoogle/.test(rr.text), 'meta google-adsense-account en el head de ' + page);
+  }
   r = await pub.get('/guias/');
   ok(r.status === 301 && r.headers.get('location') === '/guias', '/guias/ redirige 301 a /guias', r.headers.get('location'));
   r = await pub.get('/guias/index.html');
