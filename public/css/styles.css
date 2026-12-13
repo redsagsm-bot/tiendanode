@@ -69,6 +69,9 @@ fieldset{border:1px solid var(--border);border-radius:var(--radius);padding:1rem
 .lada-field{margin:1rem 0 .75rem;max-width:28rem}.lada-field input{max-width:9rem;letter-spacing:.08em}
 .legal-placeholder{background:#fff;border:1px dashed #cbd5e1;border-radius:12px;padding:.75rem 1rem;margin:.4rem 0}
 .legal h2{margin-top:1.6rem}
+/* Páginas SEO por compañía (/esim-telcel, /esim-bait) */
+.seo-landing .grid{margin:.5rem 0 1.25rem}.seo-landing h3{margin:1.2rem 0 .3rem}
+.seo-landing details{background:#fff;border:1px solid var(--border);border-radius:10px;padding:.6rem .9rem;margin:.5rem 0}.seo-landing summary{cursor:pointer;font-weight:700}
 .radio-card{display:flex;gap:.7rem;align-items:flex-start;border:2px solid var(--border);border-radius:12px;padding:.8rem;margin-bottom:.6rem;cursor:pointer;background:#fff}
 .radio-card:has(input:checked){border-color:var(--brand);background:#f4f7ff}.radio-card input{width:auto;margin-top:.3rem}
 .code-box{background:#0f172a;color:#e2e8f0;border-radius:12px;padding:1rem;font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all;margin:.5rem 0}
