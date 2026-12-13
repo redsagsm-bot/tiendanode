@@ -24,7 +24,7 @@
       <a href="/guias">Guías</a>
       <a href="estado.html">Mi pedido</a>
       <a href="contacto.html">Contacto</a>
-      <a href="carrito.html">Carrito <span class="badge" data-cart-count>0</span></a>
+      <a href="carrito.html" data-web-only>Carrito <span class="badge" data-cart-count>0</span></a>
     </div>
   </nav>
 </header>
@@ -32,9 +32,11 @@
 <section class="hero">
   <div class="container">
     <div class="hero-banner" hidden></div>
-    <span class="pill">Entrega de eSIM inmediata al confirmar tu pago</span>
+    <span class="pill" data-web-only>Entrega de eSIM inmediata al confirmar tu pago</span>
+    <span class="pill" data-app-only>eSIM y chips para México</span>
     <h1>eSIM y chips para todas las compañías de México</h1>
-    <p>Telcel, AT&T, Bait, Movistar, Unefon y más. Compra en minutos, paga con PayPal o transferencia y recibe tu eSIM al instante o tu chip a domicilio.</p>
+    <p data-web-only>Telcel, AT&T, Bait, Movistar, Unefon y más. Compra en minutos, paga con PayPal o transferencia y recibe tu eSIM al instante o tu chip a domicilio.</p>
+    <p data-app-only>Telcel, AT&T, Bait, Movistar, Unefon y más. Consulta el catálogo, las guías y el estado de tus pedidos.</p>
     <div class="actions">
       <a class="btn light" href="productos.html">Ver productos</a>
       <a class="btn ghost" href="productos.html?type=esim">Solo eSIM</a>
@@ -61,7 +63,7 @@
     <p class="center mt"><a class="btn secondary" href="productos.html">Ver todo el catálogo</a></p>
   </div>
 </section>
-<section>
+<section data-web-only>
   <div class="container">
     <h2>¿Cómo funciona?</h2>
     <div class="steps">
@@ -71,7 +73,7 @@
     </div>
   </div>
 </section>
-<section class="secure">
+<section data-web-only class="secure">
   <div class="container">
     <h2 class="center">Compra con total confianza</h2>
     <p class="center muted" style="margin-top:-.4rem;margin-bottom:1.5rem">Tu información y tu pago están protegidos</p>
@@ -105,7 +107,7 @@
     </div>
   </div>
 </section>
-<section class="reviews">
+<section data-web-only class="reviews">
   <div class="container">
     <h2>Lo que dicen nuestros clientes</h2>
     <p class="muted center" style="margin-top:-.5rem;margin-bottom:1.5rem">Más de 500 clientes satisfechos en todo México</p>
@@ -141,7 +143,7 @@
   <div class="container">
     <h2>Preguntas frecuentes</h2>
     <details><summary>¿Mi teléfono es compatible con eSIM?</summary><p>La mayoría de los iPhone desde el XS/XR, Google Pixel 3 en adelante y Samsung Galaxy S20 o posteriores son compatibles. Marca *#06#: si aparece un número EID, tu equipo admite eSIM. El equipo debe estar liberado.</p></details>
-    <details><summary>¿Cuándo recibo mi eSIM?</summary><p>En cuanto se confirma tu pago. Con PayPal es inmediato; con transferencia, cuando verifiquemos tu comprobante.</p></details>
+    <details data-web-only><summary>¿Cuándo recibo mi eSIM?</summary><p>En cuanto se confirma tu pago. Con PayPal es inmediato; con transferencia, cuando verifiquemos tu comprobante.</p></details>
     <details><summary>¿Cómo instalo la eSIM?</summary><p>En tu página de pedido verás el código QR o el código de activación. En iPhone: Ajustes › Celular › Agregar eSIM. En Android: Ajustes › Conexiones › Administrador de SIM › Agregar eSIM. Necesitas conexión Wi‑Fi.</p></details>
     <details><summary>¿Cuánto tarda el envío de un chip físico?</summary><p>Normalmente de 2 a 5 días hábiles. Te enviamos el número de guía cuando sale tu paquete.</p></details>
     <details><summary>¿Necesito registrar mi línea?</summary><p>Sigue las indicaciones vigentes de tu compañía para el registro de tu línea; te ayudamos por WhatsApp si lo necesitas.</p></details>
@@ -150,7 +152,7 @@
 </main>
 <footer class="site-footer">
   <div class="container cols">
-    <div><strong data-store-name>{tienda}</strong><p>eSIM y chips para Telcel, AT&T, Bait, Movistar, Unefon y más. Precios en pesos mexicanos (MXN) con IVA incluido.</p></div>
+    <div><strong data-store-name>{tienda}</strong><p>eSIM y chips para Telcel, AT&T, Bait, Movistar, Unefon y más.<span data-web-only> Precios en pesos mexicanos (MXN) con IVA incluido.</span></p></div>
     <div><strong>Ayuda</strong><p><a href="estado.html">Consultar mi pedido</a><br><a href="contacto.html">Contacto</a><br><a href="/guias">Guías</a><br><a href="/#faq">Preguntas frecuentes</a><br><a href="aviso-privacidad.html">Aviso de privacidad</a><br><a href="terminos.html">Términos y condiciones</a><br><a href="devoluciones.html">Política de devoluciones</a></p></div>
     <div><strong>Contacto</strong><p id="footer-wa"></p><p id="footer-email"></p></div>
   </div>
