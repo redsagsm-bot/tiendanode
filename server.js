@@ -1792,12 +1792,14 @@ function productDetailHtml(p) {
   const bits = [];
   if (p.dataAmount) bits.push(`<li>Datos: ${escHtml(p.dataAmount)}</li>`);
   if (p.validityDays) bits.push(`<li>Vigencia: ${escHtml(String(p.validityDays))} días</li>`);
-  bits.push(`<li>${p.type === 'esim' ? 'Entrega: inmediata por código QR al confirmar tu pago' : 'Entrega: envío a domicilio con número de guía'}</li>`);
+  bits.push(p.type === 'esim'
+    ? '<li data-web-only>Entrega: inmediata por código QR al confirmar tu pago</li><li data-app-only>Entrega: digital, con código QR</li>'
+    : '<li>Entrega: envío a domicilio con número de guía</li>');
   bits.push(`<li>${p.stock > 0 ? 'Disponible' : 'Agotado'}</li>`);
   const color = CARRIER_COLORS[p.carrier] || '#475569';
   const img = p.image ? `<img src="${escHtml(p.image)}" alt="${escHtml(p.name)}"${dimAttrs(p)} loading="eager" decoding="async" fetchpriority="high">` : '';
   const caption = escHtml(p.carrier) + (p.dataAmount ? ' · ' + escHtml(p.dataAmount) : '');
-  return `<div class="product-detail"><div class="thumb" style="--c:${color}"><span>${caption}</span>${img}</div><div><p class="meta"><span class="tag ${p.type === 'esim' ? 'esim' : 'sim'}">${kind}</span> <span class="tag">${escHtml(p.carrier)}</span></p><h1>${escHtml(p.name)}</h1><p class="price">${escHtml(formatMxn(p.price))}</p><p class="muted">Precio con IVA incluido.</p><ul>${bits.join('')}</ul><p class="product-desc">${escHtml(p.description || '')}</p>${p.pedirLada ? '<div class="field lada-field"><label for="lada">Clave LADA que te interesa</label><input id="lada" name="lada" inputmode="numeric" pattern="\\d{2,3}" maxlength="3" required autocomplete="off" aria-describedby="lada-help"><p id="lada-help" class="muted">Ej. 55 CDMX, 33 Guadalajara, 81 Monterrey; sujeto a disponibilidad</p></div>' : ''}</div></div>`;
+  return `<div class="product-detail"><div class="thumb" style="--c:${color}"><span>${caption}</span>${img}</div><div><p class="meta"><span class="tag ${p.type === 'esim' ? 'esim' : 'sim'}">${kind}</span> <span class="tag">${escHtml(p.carrier)}</span></p><h1>${escHtml(p.name)}</h1><p class="price">${escHtml(formatMxn(p.price))}</p><p class="muted" data-web-only>Precio con IVA incluido.</p><ul>${bits.join('')}</ul><p class="product-desc">${escHtml(p.description || '')}</p>${p.pedirLada ? '<div class="field lada-field"><label for="lada">Clave LADA que te interesa</label><input id="lada" name="lada" inputmode="numeric" pattern="\\d{2,3}" maxlength="3" required autocomplete="off" aria-describedby="lada-help"><p id="lada-help" class="muted">Ej. 55 CDMX, 33 Guadalajara, 81 Monterrey; sujeto a disponibilidad</p></div>' : ''}</div></div>`;
 }
 function featuredProducts() {
   let list = listProducts({ featured: '1' });
@@ -1810,7 +1812,7 @@ function homeFaq() {
   let html = '';
   try { html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8'); } catch { html = ''; }
   const out = [];
-  const re = /<details>\s*<summary>([\s\S]*?)<\/summary>\s*<p>([\s\S]*?)<\/p>\s*<\/details>/g;
+  const re = /<details[^>]*>\s*<summary>([\s\S]*?)<\/summary>\s*<p[^>]*>([\s\S]*?)<\/p>\s*<\/details>/g;
   let m;
   while ((m = re.exec(html))) out.push({ q: decodeBasic(m[1].trim()), a: decodeBasic(m[2].trim()) });
   faqCache = out;
@@ -1894,6 +1896,8 @@ function buildHead({ title, description, canonical, image, name, jsonLd, nonce, 
     '<link rel="icon" href="/img/favicon.svg" type="image/svg+xml">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">',
     '<link rel="manifest" href="/manifest.webmanifest">',
+    // Modo app (Android/TWA): oculta precios y pagos solo dentro de la app; fuera de ella no hace nada.
+    '<script src="/js/appmode.js"></script>',
   ];
   if (canonical) lines.push(`<link rel="canonical" href="${escHtml(canonical)}">`);
   lines.push(`<meta property="og:type" content="${ogType || 'website'}">`);

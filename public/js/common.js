@@ -33,6 +33,8 @@
     return data;
   }
 
+  // Modo app (Android/TWA): lo decide /js/appmode.js. Sin precios, carrito ni pagos.
+  const APP = !!window.APP_MODE;
   const KEY = 'carrito_v1';
   const validLada = (v) => /^\d{2,3}$/.test(String(v || ''));
   const itemLadaName = (name, lada) => (lada ? `${name} (LADA ${lada})` : name);
@@ -48,6 +50,7 @@
     },
     save(items) { localStorage.setItem(KEY, JSON.stringify(items)); Cart.badge(); },
     add(id, qty = 1, opts = {}) {
+      if (APP) return;
       const lada = validLada(opts.lada) ? String(opts.lada) : '';
       const c = Cart.get();
       const it = c.find((i) => sameLine(i, id, lada));
@@ -95,9 +98,9 @@
           /\[EJEMPLO\]/.test(p.name) ? h('span', { class: 'tag example', text: 'Ejemplo' }) : null,
           out ? h('span', { class: 'tag out', text: 'Agotado' }) : null),
         h('h3', {}, h('a', { href: 'producto.html?id=' + p.id, style: { color: 'inherit', textDecoration: 'none' }, text: p.name })),
-        h('div', { class: 'price', text: money(p.price) }),
+        APP ? null : h('div', { class: 'price', text: money(p.price) }),
         h('div', { class: 'actions' },
-          p.pedirLada && !out
+          APP ? null : p.pedirLada && !out
             ? h('a', { class: 'btn sm', href: 'producto.html?id=' + p.id, text: 'Elegir LADA' })
             : h('button', { class: 'btn sm', type: 'button', disabled: out, onclick: () => { Cart.add(p.id, 1, { product: p }); toast('Agregado al carrito'); }, text: out ? 'Agotado' : 'Agregar' }),
           h('a', { class: 'btn sm secondary', href: 'producto.html?id=' + p.id, text: 'Ver detalle' }))));
@@ -125,7 +128,7 @@
     }
     // Carrito siempre visible en móviles (fuera del menú hamburguesa)
     const nav = document.querySelector('.nav');
-    if (nav && !document.querySelector('.cart-mobile')) {
+    if (nav && !APP && !document.querySelector('.cart-mobile')) {
       const cartLink = h('a', { class: 'cart-mobile', href: '/carrito.html', 'aria-label': 'Carrito' },
         h('span', { text: '🛒' }),
         h('span', { class: 'badge', 'data-cart-count': '' }, '0'));
@@ -153,7 +156,7 @@
         e.append(h('img', attrs));
       });
       if (document.title.includes('{tienda}')) document.title = document.title.replace('{tienda}', c.storeName);
-      if (c.whatsapp) {
+      if (c.whatsapp && !APP) {
         const f = $('#footer-wa'); if (f) f.append(h('a', { href: waLink(c.whatsapp), target: '_blank', rel: 'noopener', text: 'WhatsApp: +' + c.whatsapp }));
       }
       if (c.tidio && !document.querySelector('script[data-tidio]')) document.head.append(h('script', { src: 'https://code.tidio.co/' + encodeURIComponent(c.tidio) + '.js', async: '', 'data-tidio': '' }));
@@ -217,10 +220,11 @@
     } catch { /* no bloquear la compra si el píxel falla */ }
   }
 
-  window.App = { typeLabel, isPhysical, h, money, clear, $, api, Cart, config, productCard, thumb, toast, notice, waLink, carrierColor, validLada, itemLadaName, trackTikTok, tiktokProductParams, tiktokCartParams };
+  window.App = { APP, typeLabel, isPhysical, h, money, clear, $, api, Cart, config, productCard, thumb, toast, notice, waLink, carrierColor, validLada, itemLadaName, trackTikTok, tiktokProductParams, tiktokCartParams };
 })();
 // Carga del SDK de PayPal bajo demanda (client-id viene de /api/config).
 App.loadPayPal = (clientId) => new Promise((resolve, reject) => {
+  if (window.APP_MODE) return reject(new Error('No disponible en la app'));
   if (window.paypal) return resolve(window.paypal);
   const s = document.createElement('script');
   s.src = 'https://www.paypal.com/sdk/js?client-id=' + encodeURIComponent(clientId) + '&currency=MXN&intent=capture&locale=es_MX';

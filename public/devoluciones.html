@@ -22,7 +22,7 @@
       <a href="/guias">Guías</a>
       <a href="estado.html">Mi pedido</a>
       <a href="contacto.html">Contacto</a>
-      <a href="carrito.html">Carrito <span class="badge" data-cart-count>0</span></a>
+      <a href="carrito.html" data-web-only>Carrito <span class="badge" data-cart-count>0</span></a>
     </div>
   </nav>
 </header>
@@ -38,7 +38,7 @@
     <p>Para que el retracto proceda, el producto no debe haberse usado, activado ni alterado, y, si es físico, debe devolverse en su empaque original y en buen estado.</p>
     <p>Este derecho se detalla, por tipo de producto, en las secciones siguientes. Si esta política y la LFPC se diferencian, se aplicará lo que más te convenga como consumidor, en lo que la ley no permita pactar en contrario.</p>
     <h2>2. eSIM (entrega digital)</h2>
-    <p>La eSIM es un producto digital: el código QR o el código de activación se pone a tu disposición en tu página de pedido cuando se confirma el pago (de inmediato con PayPal o Stripe, y, si pagas por transferencia, cuando verificamos el comprobante).</p>
+    <p>La eSIM es un producto digital: el código QR o el código de activación se pone a tu disposición en tu página de pedido cuando se confirma el pago<span data-web-only> (de inmediato con PayPal o Stripe, y, si pagas por transferencia, cuando verificamos el comprobante)</span>.</p>
     <p><strong>Si la eSIM no ha sido instalada ni activada.</strong> Se entiende por activación la primera conexión a la red o el inicio del consumo del plan, no el simple hecho de ver el código. En ese caso puedes solicitar el reembolso total dentro de los <strong>5 días hábiles</strong> siguientes a la entrega del código, en ejercicio del retracto o porque ya no la necesitas. No instales el perfil ni la conectes a la red si vas a pedir el reembolso, y consérvala sin uso hasta que te confirmemos la solicitud.</p>
     <p><strong>Si la eSIM ya fue entregada y activada, o ya se usó el plan.</strong> No procede el reembolso, porque el código y el servicio de la red ya se consumieron y no pueden devolverse al inventario. La excepción es una <strong>falla imputable a la tienda</strong> (por ejemplo, el código no funciona en un equipo compatible y liberado, o se entregó un producto distinto al comprado) que no podamos resolver con un remplazo equivalente. En ese caso tendrás derecho a un remplazo o a un reembolso, total o parcial, según corresponda.</p>
     <p><strong>Fallas.</strong> Si el código no funciona o llega incompleto, avísanos lo antes posible, de preferencia en cuanto lo detectes, con tu número de pedido, una descripción del problema y, si puedes, una captura. Te ayudaremos a revisarlo. No condicionamos la atención de una falla imputable a la tienda a un plazo de 24 horas.</p>
@@ -67,12 +67,14 @@
     <ol>
       <li>Te confirmaremos que recibimos la solicitud, por lo general en un máximo de <strong>2 días hábiles</strong>, y te diremos si procede, qué pasos siguen y, si hay que devolver un paquete, a qué domicilio enviarlo. El domicilio para devoluciones es el mismo domicilio fiscal: Avenida 5 No. 505, Col. Valles de Anáhuac, Nuevo Laredo, Tamaulipas, C.P. 88123.</li>
       <li>En productos físicos, no envíes el paquete hasta que te lo indiquemos. Conserva el comprobante de envío.</li>
-      <li>Cuando la solicitud proceda, y una vez que recibamos y revisemos el producto físico si aplica, haremos el reembolso por el <strong>mismo método de pago</strong> de la compra, en un plazo de <strong>5 a 10 días hábiles</strong>. El tiempo en que el dinero se ve reflejado puede depender de PayPal, Stripe o tu banco. Si pagaste por transferencia SPEI, te indicaremos cómo se hará la devolución.</li>
+      <li>Cuando la solicitud proceda, y una vez que recibamos y revisemos el producto físico si aplica, haremos el reembolso por el <strong>mismo método de pago</strong> de la compra, en un plazo de <strong>5 a 10 días hábiles</strong>. <span data-web-only>El tiempo en que el dinero se ve reflejado puede depender de PayPal, Stripe o tu banco. Si pagaste por transferencia SPEI, te indicaremos cómo se hará la devolución.</span></li>
     </ol>
     <p>Si la solicitud no procede, te lo explicaremos con claridad y te diremos qué puedes hacer después, incluido acudir a PROFECO.</p>
+    <div data-web-only>
     <h2>6. Pedidos aún no pagados o no entregados</h2>
     <p>Si reservaste un pedido y no se confirma el pago en el plazo de reserva (15 minutos en PayPal o Stripe, o hasta 48 horas en transferencia), la reserva se cancela sola y no hay cargo que reembolsar, salvo que el pago sí se hubiera hecho y no lo tuviéramos identificado. En ese caso, envíanos el comprobante.</p>
     <p>Si el pedido ya está pagado y la eSIM aún no se ha entregado, o el paquete físico aún no ha salido, puedes pedir la cancelación y el reembolso por los mismos medios de la sección 5.</p>
+    </div>
     <h2>7. Productos o casos en los que no procede la devolución</h2>
     <p>Salvo falla imputable a la tienda o un derecho que la ley no te permita renunciar, no proceden la devolución ni el reembolso en estos casos:</p>
     <ul>
@@ -91,7 +93,7 @@
 </main>
 <footer class="site-footer">
   <div class="container cols">
-    <div><strong data-store-name>{tienda}</strong><p>eSIM y chips para Telcel, AT&T, Bait, Movistar, Unefon y más. Precios en pesos mexicanos (MXN) con IVA incluido.</p></div>
+    <div><strong data-store-name>{tienda}</strong><p>eSIM y chips para Telcel, AT&T, Bait, Movistar, Unefon y más.<span data-web-only> Precios en pesos mexicanos (MXN) con IVA incluido.</span></p></div>
     <div><strong>Ayuda</strong><p><a href="estado.html">Consultar mi pedido</a><br><a href="contacto.html">Contacto</a><br><a href="/guias">Guías</a><br><a href="/#faq">Preguntas frecuentes</a><br><a href="aviso-privacidad.html">Aviso de privacidad</a><br><a href="terminos.html">Términos y condiciones</a><br><a href="devoluciones.html">Política de devoluciones</a></p></div>
     <div><strong>Contacto</strong><p id="footer-wa"></p><p id="footer-email"></p></div>
   </div>

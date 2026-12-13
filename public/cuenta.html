@@ -22,7 +22,7 @@
       <a href="estado.html">Mi pedido</a>
       <a href="contacto.html">Contacto</a>
       <a href="cuenta.html">Mi cuenta</a>
-      <a href="carrito.html">Carrito <span class="badge" data-cart-count>0</span></a>
+      <a href="carrito.html" data-web-only>Carrito <span class="badge" data-cart-count>0</span></a>
     </div>
   </nav>
 </header>
@@ -31,7 +31,7 @@
   <div class="container" style="max-width:480px;margin:2rem auto">
     <div id="login-box" class="panel">
       <h2>Iniciar sesión</h2>
-      <p class="muted">Opcional. Puedes comprar sin cuenta.</p>
+      <p class="muted" data-web-only>Opcional. Puedes comprar sin cuenta.</p>
       <form id="login-form">
         <div class="field"><label>Correo</label><input type="email" id="login-email" required autocomplete="email"></div>
         <div class="field"><label>Contraseña</label><input type="password" id="login-pass" required autocomplete="current-password"></div>
@@ -42,7 +42,7 @@
     </div>
     <div id="register-box" class="panel hidden">
       <h2>Crear cuenta</h2>
-      <p class="muted">Guarda tus datos para comprar más rápido la próxima vez.</p>
+      <p class="muted" data-web-only>Guarda tus datos para comprar más rápido la próxima vez.</p>
       <form id="register-form">
         <div class="field"><label>Nombre</label><input type="text" id="reg-name" required></div>
         <div class="field"><label>Correo</label><input type="email" id="reg-email" required autocomplete="email"></div>

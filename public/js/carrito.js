@@ -1,5 +1,6 @@
 'use strict';
 document.addEventListener('DOMContentLoaded', async () => {
+  if (window.APP_BLOCKED) return; // modo app: sin carrito ni pagos
   const { api, clear, h, $, money, Cart, config } = App;
   const box = $('#items');
   let products = new Map();

@@ -397,6 +397,15 @@ async function main() {
   ok(/<link rel="manifest" href="\/manifest\.webmanifest">/.test(r.text), 'la portada enlaza el manifest web');
   r = await pub.get('/icon-maskable-512.png');
   ok(r.status === 200 && /image\/png/.test(r.headers.get('content-type') || ''), 'icono maskable disponible');
+  // Modo app (Android/TWA): script de detección y marcas para ocultar precios/pagos solo en la app
+  r = await pub.get('/js/appmode.js');
+  ok(r.status === 200 && /javascript/.test(r.headers.get('content-type') || '') && /android-app:\/\/com\.esimgo\.app/.test(r.text) && /sessionStorage/.test(r.text) && !/localStorage|document\.cookie/.test(r.text), 'appmode.js se sirve (referrer android-app, solo sessionStorage)');
+  r = await pub.get('/');
+  ok(/<script src="\/js\/appmode\.js"><\/script>/.test(r.text), 'las páginas públicas cargan appmode.js en el head');
+  for (const pg of ['/productos.html', '/terminos.html', '/devoluciones.html', '/contacto.html', '/guias']) {
+    r = await pub.get(pg);
+    ok(/<script src="\/js\/appmode\.js"><\/script>/.test(r.text), 'appmode.js presente en ' + pg);
+  }
   // AdSense: ads.txt y etiqueta de cuenta en el <head> de las páginas públicas
   r = await pub.get('/ads.txt');
   ok(r.status === 200 && /^text\/plain/.test(r.headers.get('content-type') || '') && r.text === 'google.com, pub-2396343201941892, DIRECT, f08c47fec0942fa0\n', '/ads.txt responde 200 text/plain con la línea de AdSense', { status: r.status, type: r.headers.get('content-type'), text: r.text });
@@ -1175,6 +1184,44 @@ async function browserTests(A) {
     await nav('/contacto.html');
     await evalJs(`(()=>{const f=document.getElementById("contact-form").elements;f.name.value="Nav";f.email.value="nav@ejemplo.com";f.message.value="Mensaje desde el navegador";document.querySelector("#contact-form button").click();return true})()`);
     ok(await waitFor('document.getElementById("contact-msg").textContent.includes("Gracias")'), 'Navegador: formulario de contacto');
+    // ---- Modo app (Android/TWA): sin precios, carrito ni pagos; la web normal no cambia
+    errors.length = 0;
+    await nav('/?app=android');
+    ok(await waitFor('document.documentElement.classList.contains("app-mode") && window.APP_MODE === true'), 'Modo app: ?app=android activa el modo');
+    ok(await evalJs('location.search === ""'), 'Modo app: el parámetro app se quita de la URL');
+    ok(await waitFor('document.querySelectorAll("#featured .card").length > 0'), 'Modo app: el catálogo sigue visible');
+    ok(await evalJs('[...document.querySelectorAll("#featured .card .price")].every(e=>e.offsetParent===null) && !document.querySelector("#featured .card button")'), 'Modo app: tarjetas sin precio ni botón de comprar');
+    for (const pg of ['/', '/productos.html', '/contacto.html', '/cuenta.html', '/terminos.html', '/devoluciones.html', '/estado.html', '/guias']) {
+      await nav(pg); await sleep(500);
+      const bad = await evalJs(`(()=>{const t=document.body.innerText;const m=t.match(/paypal|stripe|spei|conekta|transferencia|checkout|carrito|\\bMXN\\b|\\$\\s?\\d|agregar al carrito|comprar ahora|IVA incluido/i);return m?m[0]+' …'+t.slice(Math.max(0,t.search(new RegExp(m[0].replace(/[$]/g,'\\\\$'),'i'))-40),t.search(new RegExp(m[0].replace(/[$]/g,'\\\\$'),'i'))+40):''})()`);
+      ok(bad === '', 'Modo app: ' + pg + ' sin texto de pago/precio visible', bad);
+      ok(await evalJs('document.documentElement.classList.contains("app-mode") && !document.querySelector("a[href$=\\"carrito.html\\"], a[href*=\\"checkout.html\\"], .cart-mobile, [data-wa-float], .pay-trust")'), 'Modo app: ' + pg + ' conserva el modo, sin enlaces a carrito/checkout ni WhatsApp flotante');
+    }
+    await nav('/productos.html?sort=precio_asc');
+    ok(await waitFor('document.querySelectorAll("#list .card").length > 0 && !document.querySelector("#f-sort option[value^=precio]") && document.getElementById("f-sort").value === "destacados"'), 'Modo app: sin orden por precio');
+    await nav('/producto.html?id=' + pid);
+    ok(await waitFor('document.querySelector("#detail h1")'), 'Modo app: ficha del producto');
+    ok(await evalJs('!document.querySelector("#detail .price") && !document.querySelector("#detail button") && !document.querySelector("#detail a.btn") && !/\\$\\s?\\d|IVA/.test(document.getElementById("detail").innerText)'), 'Modo app: ficha sin precio ni botones de compra');
+    await evalJs('localStorage.clear(); true');
+    for (const pg of ['/carrito.html', '/checkout.html', '/gracias.html?n=X&t=Y']) {
+      await nav(pg); await sleep(500);
+      ok(await evalJs('document.getElementById("main").innerText.includes("Esta función no está disponible en la app") && !document.querySelector("#main a, #main button, #main input, #main form")'), 'Modo app: ' + pg + ' muestra texto neutro sin enlaces');
+      ok(await evalJs('!window.paypal && !document.querySelector("script[src*=paypal]")'), 'Modo app: ' + pg + ' no carga PayPal');
+    }
+    ok(errors.length === 0, 'Modo app: sin errores de JS/CSP', errors);
+    // La web normal (sin modo app) no cambia
+    await nav('/?app=web');
+    await nav('/productos.html');
+    ok(await waitFor('document.querySelectorAll("#list .card .price").length > 0 && document.querySelector("#list .card .price").offsetParent !== null && !document.documentElement.classList.contains("app-mode")'), 'Web normal: precios visibles tras ?app=web');
+    ok(await evalJs('!!document.querySelector(".menu a[href=\\"carrito.html\\"]") && !!document.querySelector(".cart-mobile") && !!document.querySelector(".pay-trust")'), 'Web normal: carrito, carrito móvil y logos de pago siguen visibles');
+    // Se detecta por el referrer de la app (android-app://) y se conserva al navegar
+    // (Chrome real manda ese referrer en el primer arranque de una TWA; aquí se simula en document.referrer)
+    const injected = await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(Document.prototype,'referrer',{configurable:true,get(){return 'android-app://com.esimgo.app'}})` });
+    await nav('/productos.html');
+    ok(await waitFor('document.documentElement.classList.contains("app-mode")'), 'Modo app: se detecta por el referrer android-app://com.esimgo.app');
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: injected.result.identifier });
+    await nav('/index.html?app=web');
+    ok(await evalJs('!document.documentElement.classList.contains("app-mode") && sessionStorage.getItem("esimgo_app_mode") === null'), 'Modo app: ?app=web lo desactiva');
     // Admin
     errors.length = 0;
     await nav('/admin/');

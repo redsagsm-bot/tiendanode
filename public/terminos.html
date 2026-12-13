@@ -22,7 +22,7 @@
       <a href="/guias">Guías</a>
       <a href="estado.html">Mi pedido</a>
       <a href="contacto.html">Contacto</a>
-      <a href="carrito.html">Carrito <span class="badge" data-cart-count>0</span></a>
+      <a href="carrito.html" data-web-only>Carrito <span class="badge" data-cart-count>0</span></a>
     </div>
   </nav>
 </header>
@@ -59,6 +59,7 @@
     <h2>3. Capacidad y uso del sitio</h2>
     <p>Para comprar debes tener capacidad legal para contratar, o actuar con el consentimiento de quien te represente. El sitio y los productos se ofrecen para consumidores en México.</p>
     <p>Te comprometes a usar el sitio y los productos de forma lícita, a no interferir con su operación y a proporcionar datos veraces. Nos reservamos el derecho de rechazar o cancelar un pedido cuando haya indicios de fraude, error evidente de precio o incumplimiento de estos términos, y te lo informaremos. Si ya pagaste y el pedido se cancela por una causa no imputable a ti, te reembolsaremos lo pagado.</p>
+    <div data-web-only>
     <h2>4. Precios</h2>
     <p>Todos los precios están en <strong>pesos mexicanos (MXN)</strong> e <strong>incluyen IVA</strong>. El precio que ves al confirmar el pedido es el total del producto.</p>
     <p>En chips físicos y productos electrónicos se suma el <strong>costo de envío</strong> vigente, que hoy es de <strong>99 pesos</strong>, salvo que en el checkout o en Ajustes se indique otro monto al momento de tu compra. Las eSIM no tienen costo de envío.</p>
@@ -72,12 +73,13 @@
     </ul>
     <p>El pedido queda reservado mientras se completa el pago: por lo general, <strong>15 minutos</strong> si eliges PayPal o Stripe, y hasta <strong>48 horas</strong> si eliges transferencia. Si el plazo vence sin pago confirmado, la reserva se libera y es posible que el producto ya no esté disponible al mismo precio o con el mismo código.</p>
     <p>La tienda no almacena el número de tu tarjeta. PayPal y Stripe procesan esos datos en sus propias plataformas.</p>
+    </div>
     <h2>6. Cómo se forma el contrato</h2>
     <p>El contrato se forma cuando confirmas el pedido, se acredita el pago y te lo comunicamos, o cuando el producto queda disponible en tu página de pedido. Hasta ese momento, la reserva no garantiza por sí sola la aceptación definitiva si hay un problema de inventario, de pago o de verificación.</p>
     <p>Conserva tu número de pedido y el correo con el que compraste. Puedes consultar el estado en <a href="estado.html">https://www.esimgo.mx/estado.html</a>.</p>
     <h2>7. Entrega</h2>
-    <p><strong>eSIM.</strong> Se entrega de forma digital, una vez confirmado el pago. Con PayPal o Stripe la entrega suele ser inmediata. Con transferencia SPEI, se entrega cuando verifiquemos tu comprobante. El código QR o el código de activación aparece en tu página de pedido. Si el correo de confirmación de la tienda está activo, también puedes recibir un aviso en tu correo. Eres responsable de guardar ese código y de no compartirlo.</p>
-    <p><strong>Chips físicos y productos electrónicos.</strong> Se envían a la dirección que indiques en el checkout, dentro de México. El tiempo estimado de entrega es de <strong>2 a 5 días hábiles</strong> después de confirmado el pago, salvo demoras de la paquetería o causas de fuerza mayor. Te enviamos el <strong>número de guía</strong> cuando el paquete sale. Los plazos son estimados, no una fecha fija garantizada.</p>
+    <p><strong>eSIM.</strong> Se entrega de forma digital, una vez confirmado el pago. <span data-web-only>Con PayPal o Stripe la entrega suele ser inmediata. Con transferencia SPEI, se entrega cuando verifiquemos tu comprobante. </span>El código QR o el código de activación aparece en tu página de pedido. Si el correo de confirmación de la tienda está activo, también puedes recibir un aviso en tu correo. Eres responsable de guardar ese código y de no compartirlo.</p>
+    <p><strong>Chips físicos y productos electrónicos.</strong> <span data-web-only>Se envían a la dirección que indiques en el checkout, dentro de México.</span><span data-app-only>Se envían a domicilio dentro de México.</span> El tiempo estimado de entrega es de <strong>2 a 5 días hábiles</strong> después de confirmado el pago, salvo demoras de la paquetería o causas de fuerza mayor. Te enviamos el <strong>número de guía</strong> cuando el paquete sale. Los plazos son estimados, no una fecha fija garantizada.</p>
     <p>Si hay un atraso importante o el paquete se extravía, escríbenos con tu número de pedido para localizarlo o, si no aparece, acordar un reenvío o un reembolso, según corresponda.</p>
     <h2>8. Cancelaciones, devoluciones y reembolsos</h2>
     <p>Las reglas completas están en la <a href="devoluciones.html">Política de devoluciones y reembolsos</a>. En resumen:</p>
@@ -128,7 +130,7 @@
 </main>
 <footer class="site-footer">
   <div class="container cols">
-    <div><strong data-store-name>{tienda}</strong><p>eSIM y chips para Telcel, AT&T, Bait, Movistar, Unefon y más. Precios en pesos mexicanos (MXN) con IVA incluido.</p></div>
+    <div><strong data-store-name>{tienda}</strong><p>eSIM y chips para Telcel, AT&T, Bait, Movistar, Unefon y más.<span data-web-only> Precios en pesos mexicanos (MXN) con IVA incluido.</span></p></div>
     <div><strong>Ayuda</strong><p><a href="estado.html">Consultar mi pedido</a><br><a href="contacto.html">Contacto</a><br><a href="/guias">Guías</a><br><a href="/#faq">Preguntas frecuentes</a><br><a href="aviso-privacidad.html">Aviso de privacidad</a><br><a href="terminos.html">Términos y condiciones</a><br><a href="devoluciones.html">Política de devoluciones</a></p></div>
     <div><strong>Contacto</strong><p id="footer-wa"></p><p id="footer-email"></p></div>
   </div>
