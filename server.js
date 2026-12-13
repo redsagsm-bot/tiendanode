@@ -16,6 +16,7 @@ const { createConektaClient, createMockConektaClient, extractSpeiMethod, verifyW
 const { createVisitTracker, parseIgnoredIps, visitasEnabled } = require('./lib/visitas');
 const { imageSizeFile, optimizeFile } = require('./lib/images');
 const { writeFaviconAssets } = require('./lib/favicon-assets');
+const { buildLanding, LASTMOD: LANDING_LASTMOD } = require('./lib/seo-landing');
 
 // ---------------------------------------------------------------- Config
 const ROOT = __dirname;
@@ -1949,6 +1950,14 @@ function renderPublicHtml(file, opts = {}) {
     jsonLd = productJsonLd(p, name, absoluteUrl(canonicalPath));
     ogType = 'product';
   }
+  if (opts.landing) {
+    // Página SEO por compañía: usa el marco de las guías (cabecera, menú y pie) y reemplaza el <main>.
+    html = html.replace(/<main id="main">[\s\S]*<\/main>/, () => `<main id="main">${opts.landing.mainHtml}</main>`);
+    title = opts.landing.title;
+    description = opts.landing.description;
+    canonicalPath = opts.landing.canonicalPath;
+    jsonLd = opts.landing.jsonLd;
+  }
   if (opts.message) html = fillSlot(html, 'message', escHtml(opts.message));
   if (!title) {
     const m = /<title>([^<]*)<\/title>/.exec(html);
@@ -1968,6 +1977,7 @@ function renderPublicHtml(file, opts = {}) {
   html = injectGtm(html, opts.nonce);
   html = injectTiktok(html, opts.nonce);
   html = injectPaymentTrust(html, file);
+  html = injectSeoLinks(html);
   return injectWhatsApp(html, file, opts);
 }
 function gtmHeadScript(nonce, id) {
@@ -2036,12 +2046,28 @@ function injectPaymentTrust(html, file) {
   }
   return html;
 }
+// Enlaces a las páginas SEO por compañía en el menú y en el pie de todas las páginas públicas.
+function injectSeoLinks(html) {
+  html = html.replace(/(<a href="\/guias">Guías<\/a>)(\s*\n(\s*)<a )/, (m, a, rest, ind) => `${a}\n${ind}<a href="/esim-telcel">eSIM Telcel</a>\n${ind}<a href="/esim-bait">eSIM Bait</a>${rest}`);
+  html = html.replace(/(<a href="\/guias">Guías<\/a>)(<br>)/, (m, a, br) => `${a}${br}<a href="/esim-telcel">eSIM Telcel</a>${br}<a href="/esim-bait">eSIM Bait</a>${br}`);
+  return html;
+}
+function renderLanding(slug, nonce) {
+  const cfg = storeConfig();
+  const landing = buildLanding(slug, {
+    products: listProducts({}), storeName: cfg.storeName || 'eSIMGO.MX', shippingNote: 'el costo de envío se indica en el checkout',
+    escHtml, decodeBasic, absoluteUrl, productCardHtml, productJsonLd,
+  });
+  if (!landing) return null;
+  return renderPublicHtml('guias/index.html', { nonce, landing });
+}
 function waMeHref(num, text) {
   const n = String(num || '').replace(/\D/g, '');
   if (!n) return '';
   return 'https://wa.me/' + n + (text ? '?text=' + encodeURIComponent(text) : '');
 }
 function whatsappPrefill(file, opts = {}) {
+  if (opts.landing && opts.landing.waTopic) return 'Hola, tengo una duda sobre ' + opts.landing.waTopic;
   if (opts.product && opts.product.name) return 'Hola, tengo una duda sobre ' + String(opts.product.name);
   let path = '/';
   if (file && file !== 'index.html') path = '/' + String(file).replace(/\\/g, '/');
@@ -2078,12 +2104,14 @@ function sitemapXml(base) {
     ['/terminos.html', 'terminos.html'],
     ['/devoluciones.html', 'devoluciones.html'],
     ['/guias', 'guias/index.html'],
+    ['/esim-telcel', null],
+    ['/esim-bait', null],
     ['/guias/que-es-una-esim-mexico.html', 'guias/que-es-una-esim-mexico.html'],
     ['/guias/como-activar-esim-iphone-android.html', 'guias/como-activar-esim-iphone-android.html'],
     ['/guias/celulares-compatibles-esim-mexico.html', 'guias/celulares-compatibles-esim-mexico.html'],
     ['/guias/chip-registrado-y-vinculado.html', 'guias/chip-registrado-y-vinculado.html'],
   ];
-  const urls = pages.map(([loc, file]) => ({ loc: base + loc, lastmod: fileLastmod(file) }));
+  const urls = pages.map(([loc, file]) => ({ loc: base + loc, lastmod: file ? fileLastmod(file) : LANDING_LASTMOD }));
   for (const row of db.prepare('SELECT id, created_at FROM products WHERE active = 1 AND deleted = 0 ORDER BY id').all()) {
     urls.push({ loc: base + '/producto.html?id=' + row.id, lastmod: ymd(row.created_at) });
   }
@@ -2205,6 +2233,14 @@ async function handle(req, res) {
   if (p === '/index.html') {
     res.writeHead(301, { Location: '/' + url.search, 'Cache-Control': 'public, max-age=86400' });
     return res.end();
+  }
+  if (/^\/(esim-telcel|esim-bait)(\/|\.html)$/.test(p)) {
+    res.writeHead(301, { Location: p.replace(/(\/|\.html)$/, '') + url.search, 'Cache-Control': 'public, max-age=86400' });
+    return res.end();
+  }
+  if (p === '/esim-telcel' || p === '/esim-bait') {
+    try { const html = renderLanding(p.slice(1), nonce); return html ? sendHtml(req, res, 200, html) : notFound(req, res); }
+    catch (e) { console.error('[html]', e); return notFound(req, res); }
   }
   if (p === '/guias/' || p === '/guias/index.html') {
     res.writeHead(301, { Location: '/guias' + url.search, 'Cache-Control': 'public, max-age=86400' });

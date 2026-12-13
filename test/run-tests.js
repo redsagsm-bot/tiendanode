@@ -327,6 +327,62 @@ async function main() {
     ok(rr.status === 200 && (rr.headers.get('content-type') || '').includes(type) && buf.length >= minLen && buf[0] === 0x89 && buf[1] === 0x50, 'Icono PNG disponible: ' + path, { status: rr.status, len: buf.length, type: rr.headers.get('content-type') });
     ok(/public, max-age=86400/.test(rr.headers.get('cache-control') || ''), 'Caché de un día en ' + path);
   }
+  // Páginas SEO por compañía: /esim-telcel y /esim-bait (HTML del servidor, JSON-LD, canonical, sitemap, enlaces)
+  {
+    const cat = (await pub.get('/api/productos')).json.productos;
+    const titles = new Set(), descs = new Set();
+    for (const [slug, brand, h1, key] of [['esim-telcel', 'Telcel', 'eSIM Telcel en México', 'telcel'], ['esim-bait', 'Bait', 'eSIM Bait', 'bait']]) {
+      r = await pub.get('/' + slug);
+      const html = r.text;
+      ok(r.status === 200 && /^text\/html/.test(r.headers.get('content-type') || ''), `/${slug} responde 200 text/html`, { status: r.status });
+      ok(html.includes(`<h1>${h1}</h1>`) && (html.match(/<h1>/g) || []).length === 1, `/${slug}: un solo H1 «${h1}» en el HTML del servidor`);
+      const title = (/<title>([^<]*)<\/title>/.exec(html) || [])[1] || '';
+      const desc = (/<meta name="description" content="([^"]*)">/.exec(html) || [])[1] || '';
+      ok(title.includes(brand) && title.length <= 70 && !titles.has(title), `/${slug}: title único con la compañía (${title.length} caracteres)`, title);
+      ok(desc.includes(brand) && desc.length >= 80 && desc.length <= 160 && !descs.has(desc), `/${slug}: meta description única (${desc.length} caracteres)`, desc);
+      titles.add(title); descs.add(desc);
+      ok(html.includes(`<link rel="canonical" href="https://www.esimgo.mx/${slug}">`), `/${slug}: canonical limpio`);
+      ok(/og:title/.test(html) && /og:url" content="https:\/\/www\.esimgo\.mx\/[a-z-]+"/.test(html), `/${slug}: Open Graph`);
+      // Productos reales del catálogo
+      const mine = cat.filter((p) => String(p.carrier).toLowerCase() === key);
+      const cardIds = [...html.matchAll(/<article class="card">[\s\S]*?href="producto\.html\?id=(\d+)"/g)].map((m) => Number(m[1]));
+      ok(mine.length > 0 && cardIds.length === mine.length && mine.every((p) => cardIds.includes(p.id)), `/${slug}: lista exactamente los productos ${brand} del catálogo (${mine.length})`, { cardIds, mine: mine.map((p) => p.id) });
+      ok(mine.every((p) => html.includes(p.name.replace(/&/g, '&amp;')) && html.includes('$' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(p.price / 100) + ' MXN')), `/${slug}: cada producto muestra nombre y precio del catálogo`);
+      // Sin precios fuera de las tarjetas (en modo app solo viven en .card .price)
+      const noCards = html.replace(/<article class="card">[\s\S]*?<\/article>/g, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<head>[\s\S]*?<\/head>/, '');
+      ok(!/\$\s?\d/.test(noCards) && !/\bMXN\b/.test(noCards.replace(/pesos mexicanos \(MXN\) con IVA incluido/g, '')), `/${slug}: ningún precio en el texto fuera de las tarjetas`);
+      ok(/<div data-web-only>\s*<h2>Cómo comprar/.test(html) && /<details data-web-only><summary>¿Cuándo recibo/.test(html), `/${slug}: bloques de compra/pago marcados data-web-only (modo app)`);
+      ok(!/data-app-only/.test(html), `/${slug}: no depende de data-app-only (no existe en main)`);
+      ok(/href="\/guias"/.test(html) && /href="\/guias\/celulares-compatibles-esim-mexico\.html"/.test(html) && /href="\/guias\/como-activar-esim-iphone-android\.html"/.test(html) && /href="\/guias\/que-es-una-esim-mexico\.html"/.test(html), `/${slug}: enlaces internos a /guias y a las guías`);
+      // JSON-LD
+      const blocks = [...html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+      let ld = null; try { ld = JSON.parse(blocks[blocks.length - 1]); } catch { /* */ }
+      const g = (ld && ld['@graph']) || [];
+      ok(ld && ld['@context'] === 'https://schema.org' && blocks.length === 1, `/${slug}: un JSON-LD válido con @graph`);
+      const bc = g.find((x) => x['@type'] === 'BreadcrumbList');
+      ok(bc && bc.itemListElement.length === 2 && bc.itemListElement.every((e, i) => e['@type'] === 'ListItem' && e.position === i + 1 && e.name && /^https:\/\/www\.esimgo\.mx\//.test(e.item)) && bc.itemListElement[1].item === `https://www.esimgo.mx/${slug}`, `/${slug}: BreadcrumbList correcto`);
+      const fq = g.find((x) => x['@type'] === 'FAQPage');
+      const summaries = [...html.matchAll(/<summary>([^<]*)<\/summary>/g)].map((m) => m[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"'));
+      ok(fq && fq.mainEntity.length >= 5 && fq.mainEntity.length === summaries.length && fq.mainEntity.every((e, i) => e['@type'] === 'Question' && e.name === summaries[i] && e.acceptedAnswer['@type'] === 'Answer' && e.acceptedAnswer.text.length > 20 && !/</.test(e.acceptedAnswer.text)), `/${slug}: FAQPage coincide con las preguntas visibles (${summaries.length})`);
+      const prods = g.filter((x) => x['@type'] === 'Product');
+      ok(prods.length === mine.length && prods.every((x) => x.name && x.url && x.sku && x.brand && x.brand.name === brand && x.offers && x.offers['@type'] === 'Offer' && /^\d+\.\d{2}$/.test(x.offers.price) && x.offers.priceCurrency === 'MXN' && /^https:\/\/schema\.org\/(InStock|OutOfStock)$/.test(x.offers.availability) && x.offers.url === x.url), `/${slug}: Product/Offer por producto (precio MXN, disponibilidad, marca)`);
+      ok(prods.every((x) => { const p = mine.find((m) => String(m.id) === x.sku); return p && Number(x.offers.price) === p.price / 100; }), `/${slug}: precios del JSON-LD = catálogo`);
+    }
+    r = await pub.get('/esim-telcel/');
+    ok(r.status === 301 && /\/esim-telcel$/.test(r.headers.get('location') || ''), '/esim-telcel/ redirige a la URL limpia');
+    r = await pub.get('/esim-bait.html');
+    ok(r.status === 301 && /\/esim-bait$/.test(r.headers.get('location') || ''), '/esim-bait.html redirige a la URL limpia');
+    r = await pub.get('/sitemap.xml');
+    ok(/<loc>[^<]*\/esim-telcel<\/loc><lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(r.text) && /<loc>[^<]*\/esim-bait<\/loc>/.test(r.text), 'sitemap.xml incluye /esim-telcel y /esim-bait');
+    for (const pg of ['/', '/productos.html', '/guias', '/contacto.html', '/terminos.html', '/producto.html?id=1', '/esim-bait']) {
+      r = await pub.get(pg);
+      ok(/<div class="menu" id="menu">[\s\S]*<a href="\/esim-telcel">eSIM Telcel<\/a>[\s\S]*<a href="\/esim-bait">eSIM Bait<\/a>[\s\S]*<\/div>/.test(r.text) && /<br><a href="\/esim-telcel">eSIM Telcel<\/a><br><a href="\/esim-bait">eSIM Bait<\/a><br>/.test(r.text), 'menú y pie enlazan a las páginas SEO en ' + pg);
+    }
+    r = await pub.get('/');
+    ok(/Más información: <a href="\/esim-telcel">eSIM Telcel<\/a>/.test(r.text), 'inicio enlaza a las páginas SEO');
+    r = await pub.get('/productos.html');
+    ok(/Por compañía: <a href="\/esim-telcel">/.test(r.text), 'productos.html enlaza a las páginas SEO');
+  }
   r = await pub.get('/sitemap.xml');
   ok(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(r.text) && /aviso-privacidad\.html/.test(r.text) && /terminos\.html/.test(r.text) && /devoluciones\.html/.test(r.text) && /\/guias</.test(r.text) && /guias\/que-es-una-esim-mexico\.html/.test(r.text) && /producto\.html\?id=1/.test(r.text), 'sitemap con lastmod, legales, guías y productos');
   // App Android (TWA): Digital Asset Links y manifest web
@@ -1056,9 +1112,25 @@ async function browserTests(A) {
   const nav = async (u) => { await send('Page.navigate', { url: A.base + u }); await sleep(150); await waitFor('document.readyState === "complete"'); };
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable');
   try {
-    for (const p of ['index.html', 'productos.html', 'carrito.html', 'contacto.html', 'estado.html']) {
+    for (const p of ['index.html', 'productos.html', 'carrito.html', 'contacto.html', 'estado.html', 'esim-telcel', 'esim-bait']) {
       errors.length = 0; await nav('/' + p); await sleep(400);
       ok(errors.length === 0, `Navegador: ${p} sin errores de JS/CSP`, errors);
+    }
+    // Páginas SEO por compañía: se renderizan en el servidor (sin JS) y respetan el modo app si existe
+    for (const slug of ['esim-telcel', 'esim-bait']) {
+      await nav('/' + slug);
+      ok(await waitFor('document.querySelectorAll("article.card").length > 0 && !!document.querySelector("h1") && document.querySelectorAll("details").length >= 5'), `Navegador: /${slug} muestra productos y preguntas`);
+      ok(await evalJs('[...document.querySelectorAll("article.card .price")].every(e => e.offsetParent !== null && /\\$/.test(e.textContent))'), `Navegador: /${slug} muestra precios en la web normal`);
+    }
+    if (fs.existsSync(path.join(__dirname, '..', 'public', 'js', 'appmode.js'))) {
+      for (const slug of ['esim-telcel', 'esim-bait']) {
+        await nav('/' + slug + '?app=android');
+        ok(await waitFor('document.documentElement.classList.contains("app-mode") && document.querySelectorAll("article.card").length > 0'), `Modo app: /${slug} conserva el catálogo`);
+        const left = await evalJs('(()=>{const t=document.body.innerText;const m=t.match(/paypal|stripe|spei|transferencia|checkout|carrito|\\bMXN\\b|\\$\\s?\\d|IVA incluido|cómo comprar|cuándo recibo/i);return m?m[0]:""})()');
+        ok(left === '', `Modo app: /${slug} sin precios ni texto de compra/pago visibles`, left);
+        ok(await evalJs('!document.querySelector("article.card .price, [data-web-only], .menu a[href$=\\"carrito.html\\"], .wa-float")'), `Modo app: /${slug} sin precio en tarjetas ni bloques de compra`);
+      }
+      await nav('/?app=web');
     }
     await nav('/index.html');
     ok(await waitFor('document.querySelectorAll("#featured .card").length > 0'), 'Navegador: inicio muestra destacados');
