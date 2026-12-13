@@ -28,6 +28,8 @@ for (const d of [DATA_DIR, UPLOAD_DIR, QR_DIR]) fs.mkdirSync(d, { recursive: tru
 writeFaviconAssets(PUBLIC_DIR);
 
 const num = (v, d) => { if (v === undefined || v === null || v === '') return d; const n = Number(v); return Number.isFinite(n) ? n : d; };
+const ANDROID_PACKAGE = 'com.esimgo.app';
+const ANDROID_UPLOAD_SHA256 = '73:61:C7:CE:56:3A:9A:51:76:54:37:D9:2F:29:EA:2F:80:98:DD:11:FD:C9:18:18:AB:83:A2:1C:8F:90:A0:55';
 const PORT = num(process.env.PORT, 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const IS_TEST = process.env.NODE_ENV === 'test';
@@ -1890,6 +1892,7 @@ function buildHead({ title, description, canonical, image, name, jsonLd, nonce, 
     '<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">',
     '<link rel="icon" href="/img/favicon.svg" type="image/svg+xml">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">',
+    '<link rel="manifest" href="/manifest.webmanifest">',
   ];
   if (canonical) lines.push(`<link rel="canonical" href="${escHtml(canonical)}">`);
   lines.push(`<meta property="og:type" content="${ogType || 'website'}">`);
@@ -2132,7 +2135,7 @@ function serveFile(req, res, root, urlPath) {
     if (st.isDirectory()) { res.writeHead(301, { Location: '/' }); return res.end(); }
     const ext = path.extname(full).toLowerCase();
     const base = path.basename(full);
-    const icon = ext === '.ico' || /^(favicon\.svg|apple-touch-icon\.png|icon-192\.png|icon-512\.png)$/.test(base);
+    const icon = ext === '.ico' || /^(favicon\.svg|apple-touch-icon\.png|icon-192\.png|icon-512\.png|icon-maskable-512\.png)$/.test(base);
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': st.size,
       'Cache-Control': ext === '.html' ? 'no-cache' : (icon ? 'public, max-age=86400' : 'public, max-age=300') });
     if (req.method === 'HEAD') return res.end();
@@ -2170,6 +2173,18 @@ async function handle(req, res) {
   if (p.startsWith('/api/')) return handleApi(req, res, url);
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Método no permitido' });
   if (p.startsWith('/uploads/')) return serveUpload(req, res, p.slice(9));
+  if (p === '/.well-known/assetlinks.json') {
+    // Digital Asset Links para la app Android (TWA) com.esimgo.app. La huella de la llave de subida va fija;
+    // la huella de firma de Google Play se agrega con ASSETLINKS_SHA256 (separadas por coma, espacio o ;).
+    const sha = new Set([ANDROID_UPLOAD_SHA256]);
+    for (const x of String(process.env.ASSETLINKS_SHA256 || '').split(/[\s,;]+/)) {
+      if (/^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$/.test(x)) sha.add(x.toUpperCase());
+    }
+    const body = JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'],
+      target: { namespace: 'android_app', package_name: ANDROID_PACKAGE, sha256_cert_fingerprints: [...sha] } }]);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+    return res.end(req.method === 'HEAD' ? undefined : body);
+  }
   if (p === '/robots.txt' || p === '/sitemap.xml') {
     const fh = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
     const h = /^[A-Za-z0-9.:-]+$/.test(fh) ? fh : (/^[A-Za-z0-9.:-]+$/.test(host) ? host : '');
