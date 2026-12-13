@@ -4,6 +4,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const form = $('#filters'), list = $('#list'), count = $('#count');
   const params = new URLSearchParams(location.search);
   for (const k of ['q', 'carrier', 'type', 'sort']) if (params.get(k) && form.elements[k]) form.elements[k].value = params.get(k);
+  if (App.APP && !form.elements.sort.value) form.elements.sort.value = 'destacados'; // modo app: sin orden por precio (la opción no existe)
   let seq = 0, t;
   async function load() {
     const my = ++seq;

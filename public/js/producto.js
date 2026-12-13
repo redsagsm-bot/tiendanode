@@ -32,7 +32,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       Cart.add(p.id, qty, lada ? { lada, product: p } : { product: p });
       return true;
     };
-    const buy = out ? h('p', { class: 'notice', text: 'Este producto está agotado por el momento. Escríbenos para avisarte cuando vuelva.' }) :
+    const buy = App.APP ? null : out ? h('p', { class: 'notice', text: 'Este producto está agotado por el momento. Escríbenos para avisarte cuando vuelva.' }) :
       h('div', {},
         needLada ? h('div', { class: 'field lada-field' },
           h('label', { for: 'lada', text: 'Clave LADA que te interesa' }),
@@ -49,12 +49,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       h('div', {},
         h('div', { class: 'card-meta' }, h('span', { class: 'tag ' + p.type, text: App.typeLabel(p.type, true) }), ' ', h('span', { class: 'tag', text: p.carrier })),
         h('h1', { text: p.name }),
-        h('p', { class: 'price', style: { fontSize: '1.8rem', fontWeight: '800', margin: '0' }, text: money(p.price) }),
-        h('p', { class: 'muted', text: 'Precio con IVA incluido.' }),
+        App.APP ? null : h('p', { class: 'price', style: { fontSize: '1.8rem', fontWeight: '800', margin: '0' }, text: money(p.price) }),
+        App.APP ? null : h('p', { class: 'muted', text: 'Precio con IVA incluido.' }),
         h('ul', {},
           p.dataAmount ? h('li', { text: 'Datos: ' + p.dataAmount }) : null,
           p.validityDays ? h('li', { text: 'Vigencia: ' + p.validityDays + ' días' }) : null,
-          h('li', { text: p.type === 'esim' ? 'Entrega: inmediata por código QR al confirmar tu pago' : 'Entrega: envío a domicilio con número de guía' }),
+          h('li', { text: p.type === 'esim' ? (App.APP ? 'Entrega: digital, con código QR' : 'Entrega: inmediata por código QR al confirmar tu pago') : 'Entrega: envío a domicilio con número de guía' }),
           h('li', { text: out ? 'Agotado' : p.stock <= 5 ? `¡Últimas ${p.stock} piezas!` : 'Disponible' })),
         h('p', { style: { whiteSpace: 'pre-line' }, text: p.description || '' }),
         buy)));

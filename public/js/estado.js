@@ -1,5 +1,7 @@
 'use strict';
 document.addEventListener('DOMContentLoaded', async () => {
+  if (window.APP_BLOCKED) return; // modo app: gracias.html (retorno de pago) no existe
+  const APP = !!window.APP_MODE; // modo app: sin pagos ni precios
   const { api, clear, h, $, money, notice, config, waLink } = App;
   const box = $('#order');
   const qs = new URLSearchParams(location.search);
@@ -47,7 +49,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       wrap.append(h('div', { class: 'timeline' }, ...['Pagado', 'Preparando', 'Enviado', 'Entregado'].map((l, i) => h('span', { class: i <= idx ? 'on' : '', text: l }))));
     }
     if (o.tracking) wrap.append(h('p', { class: 'notice info' }, 'Paquetería: ', h('strong', { text: o.shipCarrier || '—' }), ' · Guía: ', h('strong', { text: o.tracking }), ' ', copyBtn(o.tracking)));
-    if (o.status === 'pendiente_pago') {
+    if (o.status === 'pendiente_pago' && APP) {
+      wrap.append(h('p', { class: 'notice info', text: 'Este pedido aún no está confirmado. Cuando se confirme, tu eSIM aparecerá aquí.' }));
+    } else if (o.status === 'pendiente_pago') {
       if (o.paymentMethod === 'manual') {
         wrap.append(h('div', { class: 'notice' }, h('strong', { text: 'Instrucciones de pago' }), h('p', { style: { whiteSpace: 'pre-line', margin: '.4rem 0' }, text: o.bankInfo }),
           h('p', {}, 'Total a pagar: ', h('strong', { text: money(o.total) }), '. Incluye tu número de pedido ', h('strong', { text: o.number }), ' en el concepto.'),
@@ -94,14 +98,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         }).render(pbox)).catch(() => notice(pmsg, 'No se pudo cargar PayPal.'));
       }
     }
-    if (o.status === 'expirado') wrap.append(h('p', { class: 'notice err', text: 'La reserva de este pedido expiró sin pago. Si ya pagaste, contáctanos con tu comprobante.' }));
+    if (o.status === 'expirado') wrap.append(h('p', { class: 'notice err', text: APP ? 'Este pedido expiró.' : 'La reserva de este pedido expiró sin pago. Si ya pagaste, contáctanos con tu comprobante.' }));
     if (o.status === 'cancelado') wrap.append(h('p', { class: 'notice err', text: 'Este pedido fue cancelado.' }));
     if (o.status === 'reembolsado') wrap.append(h('p', { class: 'notice', text: 'Este pedido fue reembolsado.' }));
 
     const list = h('div', { class: 'mt' });
     wrap.append(h('h2', { text: 'Productos' }), list);
     for (const it of o.items) {
-      const el = h('div', { class: 'cart-item' }, h('div', {}, h('strong', { text: `${it.qty} × ${App.itemLadaName(it.name, it.lada)}` }), h('div', { class: 'muted', text: App.typeLabel(it.type) })), h('div', { text: money(it.unitPrice * it.qty) }));
+      const el = h('div', { class: 'cart-item' }, h('div', {}, h('strong', { text: `${it.qty} × ${App.itemLadaName(it.name, it.lada)}` }), h('div', { class: 'muted', text: App.typeLabel(it.type) })), APP ? null : h('div', { text: money(it.unitPrice * it.qty) }));
       list.append(el);
       if (it.codes && it.codes.length) {
         const cbox = h('div', { style: { gridColumn: '1 / -1' } });
@@ -117,7 +121,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         cbox.append(h('p', { class: 'notice info', text: 'Instala tu eSIM con conexión Wi‑Fi. iPhone: Ajustes › Celular › Agregar eSIM. Android: Ajustes › Conexiones › Administrador de SIM › Agregar eSIM. Guarda esta página: es tu comprobante.' }));
       }
     }
-    wrap.append(h('div', { class: 'summary-line' }, h('span', { text: 'Subtotal' }), h('span', { text: money(o.subtotal) })),
+    if (!APP) wrap.append(h('div', { class: 'summary-line' }, h('span', { text: 'Subtotal' }), h('span', { text: money(o.subtotal) })),
       h('div', { class: 'summary-line' }, h('span', { text: 'Envío' }), h('span', { text: o.shipping ? money(o.shipping) : 'Sin envío' })),
       h('div', { class: 'summary-line total' }, h('span', { text: 'Total' }), h('span', { text: money(o.total) })));
     if (full) wrap.append(h('p', { class: 'muted mt', text: 'Guarda el enlace de esta página: es privado y te permite ver tu pedido y tus códigos eSIM.' }));
@@ -128,7 +132,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     try { const { pedido } = await api(`/api/pedidos/estado?n=${encodeURIComponent(n)}&t=${encodeURIComponent(t)}`); render(pedido, true); }
     catch (e) { clear(box).append(h('p', { class: 'notice err', text: e.message })); $('#lookup').classList.remove('hidden'); }
   }
-  if (n && t && sessionId) {
+  if (n && t && sessionId && !APP) {
     // Regreso desde Stripe: el servidor consulta el pago a Stripe y confirma el pedido (reintenta por si tarda).
     box.append(h('p', { class: 'notice info', text: 'Confirmando tu pago…' }));
     (async () => {
