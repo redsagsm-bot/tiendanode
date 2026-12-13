@@ -329,6 +329,18 @@ async function main() {
   }
   r = await pub.get('/sitemap.xml');
   ok(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(r.text) && /aviso-privacidad\.html/.test(r.text) && /terminos\.html/.test(r.text) && /devoluciones\.html/.test(r.text) && /\/guias</.test(r.text) && /guias\/que-es-una-esim-mexico\.html/.test(r.text) && /producto\.html\?id=1/.test(r.text), 'sitemap con lastmod, legales, guías y productos');
+  // App Android (TWA): Digital Asset Links y manifest web
+  r = await pub.get('/.well-known/assetlinks.json');
+  { let al = null; try { al = JSON.parse(r.text); } catch {}
+    const tg = al && al[0] && al[0].target;
+    ok(r.status === 200 && /^application\/json/.test(r.headers.get('content-type') || '') && tg && tg.namespace === 'android_app' && tg.package_name === 'com.esimgo.app' && tg.sha256_cert_fingerprints.includes('73:61:C7:CE:56:3A:9A:51:76:54:37:D9:2F:29:EA:2F:80:98:DD:11:FD:C9:18:18:AB:83:A2:1C:8F:90:A0:55') && al[0].relation[0] === 'delegate_permission/common.handle_all_urls', 'assetlinks.json con package y huella de subida', { status: r.status, text: r.text }); }
+  r = await pub.get('/manifest.webmanifest');
+  { let mf = null; try { mf = JSON.parse(r.text); } catch {}
+    ok(r.status === 200 && /manifest\+json/.test(r.headers.get('content-type') || '') && mf && mf.start_url === '/' && mf.display === 'standalone' && mf.icons.length >= 3, 'manifest.webmanifest válido', { status: r.status, type: r.headers.get('content-type') }); }
+  r = await pub.get('/');
+  ok(/<link rel="manifest" href="\/manifest\.webmanifest">/.test(r.text), 'la portada enlaza el manifest web');
+  r = await pub.get('/icon-maskable-512.png');
+  ok(r.status === 200 && /image\/png/.test(r.headers.get('content-type') || ''), 'icono maskable disponible');
   // AdSense: ads.txt y etiqueta de cuenta en el <head> de las páginas públicas
   r = await pub.get('/ads.txt');
   ok(r.status === 200 && /^text\/plain/.test(r.headers.get('content-type') || '') && r.text === 'google.com, pub-2396343201941892, DIRECT, f08c47fec0942fa0\n', '/ads.txt responde 200 text/plain con la línea de AdSense', { status: r.status, type: r.headers.get('content-type'), text: r.text });
