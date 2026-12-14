@@ -406,6 +406,40 @@ async function main() {
     r = await pub.get(pg);
     ok(/<script src="\/js\/appmode\.js"><\/script>/.test(r.text), 'appmode.js presente en ' + pg);
   }
+  // Descarga de la app Android: /app, APK, enlaces y banner
+  {
+    r = await pub.get('/app');
+    const html = r.text;
+    ok(r.status === 200 && /<h1>Descarga la app eSIMGO para Android<\/h1>/.test(html), '/app responde 200 con su H1', { status: r.status });
+    ok(/<title>Descarga la app eSIMGO para Android \| /.test(html) && /<link rel="canonical" href="https:\/\/www\.esimgo\.mx\/app">/.test(html) && /<meta name="description" content="Descarga la app eSIMGO/.test(html), '/app: title, canonical y meta description');
+    ok(/<meta name="msvalidate\.01" content="2156F3BFABBC8A368CC8BF9646D4A2C3">/.test(html) && /<meta name="google-adsense-account"/.test(html) && /<script src="\/js\/appmode\.js"><\/script>/.test(html), '/app: etiquetas Bing/AdSense y appmode.js');
+    ok(/href="\/descargas\/eSIMGO\.apk" download="eSIMGO\.apk"/.test(html) && /Descargar app para Android/.test(html) && !/play-badge/.test(html), '/app: botón de descarga del APK (sin PLAY_STORE_URL no hay insignia de Play)');
+    ok(/origen desconocido|orígenes desconocidos|apps desconocidas/i.test(html) && /compras se completan en el sitio web/i.test(html), '/app: instrucciones de instalación y aviso de compras en la web');
+    ok(/\/img\/app\/app-inicio\.webp/.test(html) && /src="\/icon-512\.png"/.test(html), '/app: icono y capturas');
+    r = await pub.get('/app/');
+    ok(r.status === 301 && r.headers.get('location') === '/app', '/app/ redirige 301 a /app');
+    const apk = await fetch(A.base + '/descargas/eSIMGO.apk');
+    const buf = Buffer.from(await apk.arrayBuffer());
+    const fs2 = require('node:fs');
+    const orig = fs2.readFileSync(path.join(__dirname, '..', 'public', 'descargas', 'eSIMGO.apk'));
+    ok(apk.status === 200 && apk.headers.get('content-type') === 'application/vnd.android.package-archive' && /attachment; filename="eSIMGO\.apk"/.test(apk.headers.get('content-disposition') || '') && buf.length === orig.length && buf.equals(orig) && buf[0] === 0x50 && buf[1] === 0x4b, 'APK se sirve como application/vnd.android.package-archive con nombre eSIMGO.apk y bytes intactos', { status: apk.status, len: buf.length });
+    for (const img of ['app-inicio', 'app-productos', 'app-cuenta']) {
+      const ir = await pub.get('/img/app/' + img + '.webp');
+      ok(ir.status === 200 && /image\/webp/.test(ir.headers.get('content-type') || ''), 'captura disponible: ' + img);
+    }
+    r = await pub.get('/sitemap.xml');
+    ok(/<loc>[^<]*\/app<\/loc>/.test(r.text), 'sitemap.xml incluye /app');
+    for (const pg of ['/', '/productos.html', '/guias', '/contacto.html', '/esim-bait', '/app']) {
+      r = await pub.get(pg);
+      const menu = /<div class="menu" id="menu">[\s\S]*?<a href="\/app" data-web-only data-app-link>Descarga la app<\/a>[\s\S]*?<\/div>/.test(r.text);
+      const foot = /<br><a href="\/app" data-web-only data-app-link>Descarga la app<\/a><br>/.test(r.text);
+      ok(menu && foot, 'menú y pie enlazan a /app (ocultos en modo app) en ' + pg);
+    }
+    r = await pub.get('/');
+    ok(/data-app-banner hidden/.test(r.text) && /<script src="\/js\/app-banner\.js" defer><\/script>/.test(r.text), 'inicio incluye el banner de la app (oculto hasta detectar Android)');
+    r = await pub.get('/productos.html');
+    ok(!/data-app-banner/.test(r.text), 'el banner solo está en el inicio');
+  }
   // AdSense: ads.txt y etiqueta de cuenta en el <head> de las páginas públicas
   r = await pub.get('/ads.txt');
   ok(r.status === 200 && /^text\/plain/.test(r.headers.get('content-type') || '') && r.text === 'google.com, pub-2396343201941892, DIRECT, f08c47fec0942fa0\n', '/ads.txt responde 200 text/plain con la línea de AdSense', { status: r.status, type: r.headers.get('content-type'), text: r.text });
@@ -1147,6 +1181,38 @@ async function browserTests(A) {
         ok(await evalJs('!document.querySelector("article.card .price, [data-web-only], .menu a[href$=\\"carrito.html\\"], .wa-float")'), `Modo app: /${slug} sin precio en tarjetas ni bloques de compra`);
       }
       await nav('/?app=web');
+    }
+    // ---- Descarga de la app: página /app, banner y modo app
+    {
+      const vis = (sel) => `[...document.querySelectorAll(${JSON.stringify(sel)})].filter(e=>e.offsetParent!==null).length`;
+      errors.length = 0;
+      await nav('/app');
+      ok(await waitFor('!!document.querySelector("a.app-dl") && document.querySelector("a.app-dl").offsetParent !== null'), 'Navegador: /app muestra el botón de descarga');
+      ok(await evalJs('document.querySelectorAll(".app-shots img").length === 3 && [...document.querySelectorAll(".app-shots img, .app-icon")].every(i=>i.complete && i.naturalWidth>0)'), 'Navegador: /app carga icono y capturas');
+      await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36' });
+      await send('Emulation.setDeviceMetricsOverride', { width: 412, height: 900, deviceScaleFactor: 2, mobile: true });
+      await nav('/');
+      await evalJs('localStorage.removeItem("esimgo_app_banner"); true');
+      await nav('/');
+      ok(await waitFor(`!document.querySelector("[data-app-banner]").hidden && ${vis('[data-app-banner]')} === 1`), 'Móvil Android: el banner de la app aparece en el inicio');
+      await evalJs('document.querySelector(".app-banner-x").click(); true');
+      ok(await evalJs('document.querySelector("[data-app-banner]").hidden === true'), 'Móvil Android: cerrar el banner lo oculta');
+      await nav('/');
+      ok(await evalJs('document.querySelector("[data-app-banner]").hidden === true'), 'Móvil Android: el banner cerrado no vuelve a aparecer');
+      await evalJs('localStorage.removeItem("esimgo_app_banner"); true');
+      await nav('/?app=android');
+      ok(await waitFor('document.documentElement.classList.contains("app-mode")'), 'Modo app: activo');
+      ok(await evalJs(`${vis('[data-app-banner]')} === 0 && ${vis('[data-app-link]')} === 0 && document.querySelectorAll('[data-app-link]').length === 0`), 'Modo app: sin banner ni enlaces "Descarga la app" en el inicio');
+      await nav('/app');
+      ok(await evalJs(`document.documentElement.classList.contains("app-mode") && ${vis('.app-cta, a.app-dl, .play-badge')} === 0 && ${vis('[data-app-link]')} === 0`), 'Modo app: /app no muestra la descarga ni los enlaces');
+      await nav('/productos.html');
+      ok(await evalJs('document.documentElement.classList.contains("app-mode")'), 'Modo app: se mantiene al navegar');
+      await nav('/?app=web');
+      await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36' });
+      await send('Emulation.clearDeviceMetricsOverride');
+      await nav('/');
+      ok(await evalJs(`document.querySelector("[data-app-banner]").hidden === true && ${vis('[data-app-link]')} >= 1`), 'Escritorio: sin banner, con enlace "Descarga la app" visible');
+      ok(errors.length === 0, 'Descarga de la app: sin errores de JS/CSP', errors);
     }
     await nav('/index.html');
     ok(await waitFor('document.querySelectorAll("#featured .card").length > 0'), 'Navegador: inicio muestra destacados');
