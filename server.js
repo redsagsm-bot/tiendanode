@@ -16,6 +16,7 @@ const { createConektaClient, createMockConektaClient, extractSpeiMethod, verifyW
 const { createVisitTracker, parseIgnoredIps, visitasEnabled } = require('./lib/visitas');
 const { imageSizeFile, optimizeFile } = require('./lib/images');
 const { writeFaviconAssets } = require('./lib/favicon-assets');
+const { writeAppAssets, APK_VERSION } = require('./lib/app-assets');
 const { buildLanding, LASTMOD: LANDING_LASTMOD } = require('./lib/seo-landing');
 
 // ---------------------------------------------------------------- Config
@@ -27,6 +28,7 @@ const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const QR_DIR = path.join(DATA_DIR, 'qr');
 for (const d of [DATA_DIR, UPLOAD_DIR, QR_DIR]) fs.mkdirSync(d, { recursive: true });
 writeFaviconAssets(PUBLIC_DIR);
+writeAppAssets(PUBLIC_DIR);
 
 const num = (v, d) => { if (v === undefined || v === null || v === '') return d; const n = Number(v); return Number.isFinite(n) ? n : d; };
 const ANDROID_PACKAGE = 'com.esimgo.app';
@@ -1701,6 +1703,11 @@ const PAGE_SEO = {
     description: 'Política de devoluciones y reembolsos de eSIM, chips físicos y electrónicos.',
     path: '/devoluciones.html',
   },
+  'app.html': {
+    title: (n) => `Descarga la app eSIMGO para Android | ${n}`,
+    description: 'Descarga la app eSIMGO para Android: consulta el catálogo de eSIM y chips, las guías y el estado de tus pedidos desde tu celular.',
+    path: '/app',
+  },
   'guias/index.html': {
     title: (n) => `Guías de eSIM y chips en México | ${n}`,
     description: 'Guías para entender la eSIM, activarla en iPhone y Android, saber si tu celular es compatible y qué significa un chip registrado y vinculado en México.',
@@ -1954,6 +1961,9 @@ function renderPublicHtml(file, opts = {}) {
     jsonLd = productJsonLd(p, name, absoluteUrl(canonicalPath));
     ogType = 'product';
   }
+  if (opts.appPage) {
+    html = html.replace('<!--app:download-->', () => appDownloadHtml());
+  }
   if (opts.landing) {
     // Página SEO por compañía: usa el marco de las guías (cabecera, menú y pie) y reemplaza el <main>.
     html = html.replace(/<main id="main">[\s\S]*<\/main>/, () => `<main id="main">${opts.landing.mainHtml}</main>`);
@@ -1982,6 +1992,7 @@ function renderPublicHtml(file, opts = {}) {
   html = injectTiktok(html, opts.nonce);
   html = injectPaymentTrust(html, file);
   html = injectSeoLinks(html);
+  html = injectAppLinks(html, file);
   return injectWhatsApp(html, file, opts);
 }
 function gtmHeadScript(nonce, id) {
@@ -2056,6 +2067,33 @@ function injectSeoLinks(html) {
   html = html.replace(/(<a href="\/guias">Guías<\/a>)(<br>)/, (m, a, br) => `${a}${br}<a href="/esim-telcel">eSIM Telcel</a>${br}<a href="/esim-bait">eSIM Bait</a>${br}`);
   return html;
 }
+// ---- Descarga de la app Android (/app) ----
+const APK_URL = '/descargas/eSIMGO.apk';
+function playStoreUrl() {
+  const v = String(process.env.PLAY_STORE_URL || '').trim();
+  return /^https:\/\/play\.google\.com\/store\/apps\/details\?[^\s"'<>]*id=com\.esimgo\.app(?:[&#][^\s"'<>]*)?$/.test(v) ? v : '';
+}
+function appDownloadHtml() {
+  const play = playStoreUrl();
+  const apkBtn = (cls, label) => `<a class="btn ${cls} app-dl" href="${APK_URL}" download="eSIMGO.apk">${label}</a>`;
+  if (play) {
+    return `<div class="app-cta" data-web-only><a class="play-badge" href="${escHtml(play)}" target="_blank" rel="noopener"><span class="play-badge-small">Disponible en</span><span class="play-badge-big">Google Play</span></a>`
+      + `<p class="app-alt">o ${apkBtn('secondary sm', 'descarga directa del APK (v' + APK_VERSION + ')')}</p></div>`;
+  }
+  return `<div class="app-cta" data-web-only>${apkBtn('app-dl-big', '⬇ Descargar app para Android')}</div>`;
+}
+// Enlace "Descarga la app" en menú y pie, y banner en el inicio (solo Android, lo muestra /js/app-banner.js). Todo se oculta en modo app.
+function injectAppLinks(html, file) {
+  const menuLink = '<a href="/app" data-web-only data-app-link>Descarga la app</a>';
+  html = html.replace(/(<a href="\/esim-bait">eSIM Bait<\/a>)(\s*\n(\s*)<a )/, (m, a, rest, ind) => `${a}\n${ind}${menuLink}${rest}`);
+  html = html.replace(/(<a href="\/esim-bait">eSIM Bait<\/a>)(<br>)/, (m, a, br) => `${a}${br}<a href="/app" data-web-only data-app-link>Descarga la app</a>${br}`);
+  if (file === 'index.html') {
+    const banner = `<div class="app-banner" data-web-only data-app-banner hidden><div class="container app-banner-in"><img src="/icon-192.png" width="40" height="40" alt="" decoding="async"><div class="app-banner-txt"><strong>App eSIMGO para Android</strong><span>Lleva el catálogo y tus pedidos en tu celular</span></div><a class="btn sm" href="/app">Descargar</a><button class="app-banner-x" type="button" aria-label="Cerrar aviso">×</button></div></div>`;
+    html = html.replace(/(<\/header>)/, (m) => `${m}\n${banner}`);
+    if (!/<script src="\/js\/app-banner\.js"/.test(html)) html = html.replace('</body>', '<script src="/js/app-banner.js" defer></script>\n</body>');
+  }
+  return html;
+}
 function renderLanding(slug, nonce) {
   const cfg = storeConfig();
   const landing = buildLanding(slug, {
@@ -2110,6 +2148,7 @@ function sitemapXml(base) {
     ['/guias', 'guias/index.html'],
     ['/esim-telcel', null],
     ['/esim-bait', null],
+    ['/app', 'app.html'],
     ['/guias/que-es-una-esim-mexico.html', 'guias/que-es-una-esim-mexico.html'],
     ['/guias/como-activar-esim-iphone-android.html', 'guias/como-activar-esim-iphone-android.html'],
     ['/guias/celulares-compatibles-esim-mexico.html', 'guias/celulares-compatibles-esim-mexico.html'],
@@ -2237,6 +2276,23 @@ async function handle(req, res) {
   if (p === '/index.html') {
     res.writeHead(301, { Location: '/' + url.search, 'Cache-Control': 'public, max-age=86400' });
     return res.end();
+  }
+  if (p === '/app/' || p === '/app.html') {
+    res.writeHead(301, { Location: '/app' + url.search, 'Cache-Control': 'public, max-age=86400' });
+    return res.end();
+  }
+  if (p === '/app') {
+    try { return sendHtml(req, res, 200, renderPublicHtml('app.html', { nonce, appPage: true })); }
+    catch (e) { console.error('[html]', e); return notFound(req, res); }
+  }
+  if (p === APK_URL) {
+    const f = path.join(PUBLIC_DIR, 'descargas', 'eSIMGO.apk');
+    let st; try { st = fs.statSync(f); } catch { return notFound(req, res); }
+    res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': st.size,
+      'Content-Disposition': 'attachment; filename="eSIMGO.apk"', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' });
+    if (req.method === 'HEAD') return res.end();
+    fs.createReadStream(f).pipe(res);
+    return;
   }
   if (/^\/(esim-telcel|esim-bait)(\/|\.html)$/.test(p)) {
     res.writeHead(301, { Location: p.replace(/(\/|\.html)$/, '') + url.search, 'Cache-Control': 'public, max-age=86400' });
