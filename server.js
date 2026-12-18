@@ -884,12 +884,18 @@ async function sendDeliveryEmail(orderId, force = false) {
       for (const row of itemRows) {
         let invite = db.prepare('SELECT token_hash, expires_at, used_at FROM review_invites WHERE order_item_id = ?').get(row.id);
         let reviewToken = '';
-        if (!invite) {
+        if (!invite || (force && !invite.used_at)) {
+          // En un reenvío se rota el enlace pendiente para que el cliente reciba un token válido.
           reviewToken = crypto.randomBytes(32).toString('base64url');
-          db.prepare('INSERT INTO review_invites(order_item_id, token_hash, expires_at, created_at) VALUES(?,?,?,?)')
-            .run(row.id, crypto.createHash('sha256').update(reviewToken).digest('hex'), Date.now() + 180 * 24 * 60 * 60e3, nowIso());
-        } else if (!invite.used_at && invite.expires_at > Date.now()) {
-          // The raw token is intentionally never stored; an existing invite is not reissued.
+          const tokenHash = crypto.createHash('sha256').update(reviewToken).digest('hex');
+          const expiresAt = Date.now() + 180 * 24 * 60 * 60e3;
+          if (invite) {
+            db.prepare('UPDATE review_invites SET token_hash = ?, expires_at = ?, created_at = ? WHERE order_item_id = ? AND used_at IS NULL')
+              .run(tokenHash, expiresAt, nowIso(), row.id);
+          } else {
+            db.prepare('INSERT INTO review_invites(order_item_id, token_hash, expires_at, created_at) VALUES(?,?,?,?)')
+              .run(row.id, tokenHash, expiresAt, nowIso());
+          }
         }
         if (reviewToken) lines.push(`   Comparte tu opinión sobre este producto: ${publicBase() || lastBase}/resena.html?t=${encodeURIComponent(reviewToken)}`);
       }
