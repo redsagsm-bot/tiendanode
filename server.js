@@ -147,6 +147,15 @@ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_conekta ON orders(conekta_
   if (!icols.includes('lada')) db.exec('ALTER TABLE order_items ADD COLUMN lada TEXT');
 }
 
+// Sitemap SEO: conservar la fecha de última modificación editorial del producto.
+{
+  const cols = db.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
+  if (!cols.includes('updated_at')) {
+    db.exec('ALTER TABLE products ADD COLUMN updated_at TEXT');
+    db.exec('UPDATE products SET updated_at = created_at WHERE updated_at IS NULL');
+  }
+}
+
 // Customer accounts: add password support
 db.exec(`CREATE TABLE IF NOT EXISTS customer_sessions(id TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, csrf TEXT NOT NULL, expires_at INTEGER NOT NULL);`);
 if (!db.prepare("PRAGMA table_info(customers)").all().some(c => c.name === 'pass_hash')) {
@@ -1398,8 +1407,9 @@ admin('GET', '/api/admin/dashboard', () => {
 admin('GET', '/api/admin/productos', ({ query }) => ({ productos: listProducts({ ...query, sort: query.sort || 'recientes' }, true) }));
 admin('POST', '/api/admin/productos', ({ body }) => {
   const p = productInput(body);
-  const r = db.prepare(`INSERT INTO products(name, carrier, type, price, description, data_amount, validity_days, image, stock, active, featured, pedir_lada, created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(p.name, p.carrier, p.type, p.price, p.description, p.data_amount, p.validity_days, p.image || '', p.stock, p.active, p.featured, p.pedir_lada ?? 0, nowIso());
+  const createdAt = nowIso();
+  const r = db.prepare(`INSERT INTO products(name, carrier, type, price, description, data_amount, validity_days, image, stock, active, featured, pedir_lada, created_at, updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(p.name, p.carrier, p.type, p.price, p.description, p.data_amount, p.validity_days, p.image || '', p.stock, p.active, p.featured, p.pedir_lada ?? 0, createdAt, createdAt);
   return { producto: productOut(db.prepare('SELECT * FROM products WHERE id = ?').get(r.lastInsertRowid), true) };
 });
 admin('PUT', '/api/admin/productos/:id', ({ body, params }) => {
@@ -1408,7 +1418,7 @@ admin('PUT', '/api/admin/productos/:id', ({ body, params }) => {
   const p = productInput(body, true);
   if (p.type && p.type !== cur.type && db.prepare('SELECT COUNT(*) n FROM esim_codes WHERE product_id = ?').get(cur.id).n > 0) fail(400, 'No puedes cambiar el tipo de un producto que tiene códigos eSIM');
   const keys = Object.keys(p);
-  if (keys.length) db.prepare(`UPDATE products SET ${keys.map((k) => k + ' = ?').join(', ')} WHERE id = ?`).run(...keys.map((k) => p[k]), cur.id);
+  if (keys.length) db.prepare(`UPDATE products SET ${keys.map((k) => k + ' = ?').join(', ')}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => p[k]), nowIso(), cur.id);
   return { producto: productOut(db.prepare('SELECT * FROM products WHERE id = ?').get(cur.id), true) };
 });
 admin('DELETE', '/api/admin/productos/:id', ({ params }) => tx(() => {
@@ -2192,8 +2202,8 @@ function sitemapXml(base) {
     ['/guias/chip-registrado-y-vinculado.html', 'guias/chip-registrado-y-vinculado.html'],
   ];
   const urls = pages.map(([loc, file]) => ({ loc: base + loc, lastmod: file ? fileLastmod(file) : LANDING_LASTMOD }));
-  for (const row of db.prepare('SELECT id, created_at FROM products WHERE active = 1 AND deleted = 0 ORDER BY id').all()) {
-    urls.push({ loc: base + '/producto.html?id=' + row.id, lastmod: ymd(row.created_at) });
+  for (const row of db.prepare('SELECT id, created_at, updated_at FROM products WHERE active = 1 AND deleted = 0 ORDER BY id').all()) {
+    urls.push({ loc: base + '/producto.html?id=' + row.id, lastmod: ymd(row.updated_at || row.created_at) });
   }
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
     urls.map((u) => `<url><loc>${xmlEsc(u.loc)}</loc><lastmod>${u.lastmod}</lastmod></url>`).join('\n') + '\n</urlset>\n';
