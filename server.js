@@ -89,6 +89,19 @@ CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, number TEXT UNIQUE NOT
 CREATE TABLE IF NOT EXISTS order_items(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
   product_id INTEGER NOT NULL REFERENCES products(id), name TEXT NOT NULL, carrier TEXT, type TEXT NOT NULL,
   qty INTEGER NOT NULL CHECK(qty > 0), unit_price INTEGER NOT NULL, lada TEXT);
+CREATE TABLE IF NOT EXISTS review_invites(
+  id INTEGER PRIMARY KEY, order_item_id INTEGER NOT NULL UNIQUE REFERENCES order_items(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, used_at TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS product_reviews(
+  id INTEGER PRIMARY KEY, order_item_id INTEGER NOT NULL UNIQUE REFERENCES order_items(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id), customer_name TEXT NOT NULL,
+  rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5), title TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+  created_at TEXT NOT NULL, moderated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_product_reviews_public ON product_reviews(product_id,status,created_at);
+
 CREATE TABLE IF NOT EXISTS esim_codes(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id),
   code TEXT UNIQUE NOT NULL, lpa TEXT, qr_file TEXT, status TEXT NOT NULL DEFAULT 'disponible'
   CHECK(status IN ('disponible','reservado','asignado')), reserved_order_id INTEGER, order_item_id INTEGER REFERENCES order_items(id),
@@ -866,6 +879,21 @@ async function sendDeliveryEmail(orderId, force = false) {
     `Total: $${(o.total / 100).toFixed(2)} MXN`, ''];
   for (const it of pub.items) {
     lines.push(`• ${it.qty} x ${itemLadaLabel(it)}`);
+    if (it.productId) {
+      const itemRows = db.prepare('SELECT id FROM order_items WHERE order_id = ? AND product_id = ?').all(o.id, it.productId);
+      for (const row of itemRows) {
+        let invite = db.prepare('SELECT token_hash, expires_at, used_at FROM review_invites WHERE order_item_id = ?').get(row.id);
+        let reviewToken = '';
+        if (!invite) {
+          reviewToken = crypto.randomBytes(32).toString('base64url');
+          db.prepare('INSERT INTO review_invites(order_item_id, token_hash, expires_at, created_at) VALUES(?,?,?,?)')
+            .run(row.id, crypto.createHash('sha256').update(reviewToken).digest('hex'), Date.now() + 180 * 24 * 60 * 60e3, nowIso());
+        } else if (!invite.used_at && invite.expires_at > Date.now()) {
+          // The raw token is intentionally never stored; an existing invite is not reissued.
+        }
+        if (reviewToken) lines.push(`   Comparte tu opinión sobre este producto: ${publicBase() || lastBase}/resena.html?t=${encodeURIComponent(reviewToken)}`);
+      }
+    }
     for (const c of it.codes) { if (c.manual) { lines.push('   Tu código de activación eSIM te llegará por correo en breve.'); continue; } lines.push(`   Código de activación: ${c.code}`); if (c.lpa) lines.push(`   LPA: ${c.lpa}`); }
   }
   if (pub.tracking) lines.push('', `Guía de envío: ${pub.tracking} ${pub.shipCarrier}`);
@@ -1033,6 +1061,39 @@ route('GET', '/api/productos/:id', ({ params }) => {
   const p = db.prepare('SELECT * FROM products WHERE id = ? AND active = 1 AND deleted = 0').get(params.id);
   if (!p) fail(404, 'Producto no encontrado');
   return { producto: productOut(p) };
+});
+route('GET', '/api/productos/:id/resenas', ({ params }) => {
+  const product = db.prepare('SELECT id FROM products WHERE id = ? AND active = 1 AND deleted = 0').get(params.id);
+  if (!product) fail(404, 'Producto no encontrado');
+  const summary = db.prepare("SELECT COUNT(*) count, ROUND(AVG(rating),1) average FROM product_reviews WHERE product_id = ? AND status = 'approved'").get(params.id);
+  const reviews = db.prepare("SELECT customer_name name, rating, title, body, created_at createdAt FROM product_reviews WHERE product_id = ? AND status = 'approved' ORDER BY created_at DESC LIMIT 50").all(params.id);
+  return { summary: { count: summary.count, average: summary.average || 0 }, reviews };
+});
+route('GET', '/api/resenas/validar', ({ query }) => {
+  const token = str(query.t, { min: 30, max: 100, name: 'Enlace de reseña' });
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const invite = db.prepare('SELECT ri.expires_at, ri.used_at, oi.name productName FROM review_invites ri JOIN order_items oi ON oi.id = ri.order_item_id WHERE ri.token_hash = ?').get(hash);
+  if (!invite || invite.used_at || invite.expires_at < Date.now()) fail(404, 'Este enlace no es válido o ya fue utilizado');
+  return { valid: true, productName: invite.productName };
+});
+route('POST', '/api/resenas', ({ body, ip }) => {
+  rateLimit('review:' + ip, 8, 60 * 60e3);
+  const token = str(body.token, { min: 30, max: 100, name: 'Enlace de reseña' });
+  const name = str(body.name, { min: 2, max: 80, name: 'Nombre' });
+  const rating = Number(body.rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) fail(400, 'La calificación debe ser de 1 a 5 estrellas');
+  const title = str(body.title || '', { max: 100, name: 'Título' });
+  const reviewBody = str(body.body, { min: 10, max: 1500, name: 'Opinión' });
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const invite = db.prepare('SELECT ri.*, oi.product_id, oi.order_id, o.paid_at, o.status FROM review_invites ri JOIN order_items oi ON oi.id = ri.order_item_id JOIN orders o ON o.id = oi.order_id WHERE ri.token_hash = ?').get(hash);
+  if (!invite || invite.used_at || invite.expires_at < Date.now() || !invite.paid_at || invite.status === 'reembolsado') fail(403, 'No se pudo verificar una compra válida para esta reseña');
+  const result = tx(() => {
+    db.prepare("INSERT INTO product_reviews(order_item_id,product_id,customer_name,rating,title,body,status,created_at) VALUES(?,?,?,?,?,?,'pending',?)")
+      .run(invite.order_item_id, invite.product_id, name, rating, title, reviewBody, nowIso());
+    db.prepare('UPDATE review_invites SET used_at = ? WHERE id = ? AND used_at IS NULL').run(nowIso(), invite.id);
+    return { ok: true };
+  });
+  return { ...result, message: 'Gracias. Tu opinión quedó pendiente de revisión.' };
 });
 route('POST', '/api/pedidos', async ({ body, ip }) => {
   rateLimit('order:' + ip, IS_TEST ? 1000 : 30, 10 * 60e3);
@@ -1507,6 +1568,18 @@ function orderAdmin(o) {
     expiresAt: o.expires_at ? new Date(o.expires_at).toISOString() : null, items, next: NEXT[o.status] || [] };
 }
 const NEXT = { pagado: ['preparando', 'enviado'], preparando: ['enviado'], enviado: ['entregado'] };
+admin('GET', '/api/admin/resenas', ({ query }) => {
+  const status = ['pending','approved','rejected'].includes(query.status) ? query.status : 'pending';
+  const reviews = db.prepare(`SELECT r.*, p.name product_name FROM product_reviews r JOIN products p ON p.id = r.product_id WHERE r.status = ? ORDER BY r.created_at DESC LIMIT 300`).all(status);
+  return { reviews };
+});
+admin('POST', '/api/admin/resenas/:id/estado', ({ params, body }) => {
+  const status = String(body.status || '');
+  if (!['approved','rejected'].includes(status)) fail(400, 'Estado de moderación no válido');
+  const result = db.prepare('UPDATE product_reviews SET status = ?, moderated_at = ? WHERE id = ?').run(status, nowIso(), params.id);
+  if (!result.changes) fail(404, 'Reseña no encontrada');
+  return { ok: true };
+});
 admin('GET', '/api/admin/pedidos', ({ query }) => {
   const where = [], args = [];
   if (query.status && STATUS_LABEL[query.status]) { where.push('status = ?'); args.push(query.status); }
