@@ -2276,13 +2276,11 @@ async function handle(req, res) {
     return res.end(req.method === 'HEAD' ? undefined : body);
   }
   if (p === '/robots.txt' || p === '/sitemap.xml') {
-    const fh = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
-    const h = /^[A-Za-z0-9.:-]+$/.test(fh) ? fh : (/^[A-Za-z0-9.:-]+$/.test(host) ? host : '');
-    const base = publicBase() || (h ? (isHttps(req) ? 'https://' : 'http://') + h : '');
+    const base = siteOrigin();
     let body, type;
     if (p === '/robots.txt') {
       type = 'text/plain; charset=utf-8';
-      body = 'User-agent: *\nDisallow: /admin/\nDisallow: /api/\nDisallow: /carrito.html\nDisallow: /checkout.html\nDisallow: /gracias.html\nDisallow: /estado.html\n' + (base ? `\nSitemap: ${base}/sitemap.xml\n` : '');
+      body = 'User-agent: *\nDisallow: /admin/\nDisallow: /api/\nDisallow: /carrito.html\nDisallow: /checkout.html\nDisallow: /gracias.html\nDisallow: /estado.html\n\nUser-agent: OAI-SearchBot\nAllow: /\nDisallow: /admin/\nDisallow: /api/\nDisallow: /carrito.html\nDisallow: /checkout.html\nDisallow: /gracias.html\nDisallow: /estado.html\n\nSitemap: ' + base + '/sitemap.xml\n';
     } else {
       type = 'application/xml; charset=utf-8';
       body = sitemapXml(base);
