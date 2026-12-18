@@ -29,7 +29,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       e.preventDefault();
       const submit=form.querySelector('button[type=submit]'); submit.disabled=true; status.textContent='Enviando opinión…';
       try {
-        const result=await App.api('/api/resenas','POST',{token,name:name.value.trim(),rating:Number(rating.value),title:title.value.trim(),body:body.value.trim()});
+        const result=await App.api('/api/resenas',{method:'POST',body:{token,name:name.value.trim(),rating:Number(rating.value),title:title.value.trim(),body:body.value.trim()}});
         app.replaceChildren(el('h1',{text:'¡Gracias por tu opinión!'}),message(result.message || 'Tu reseña quedó pendiente de revisión.','notice ok'),el('a',{href:'/productos.html',text:'Volver a la tienda'}));
       } catch(err) { status.textContent=err.message; submit.disabled=false; }
     }},el('div',{class:'field'},el('label',{text:'Producto'},el('p',{text:check.productName})),
