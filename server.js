@@ -2263,7 +2263,7 @@ async function handle(req, res) {
     let body, type;
     if (p === '/robots.txt') {
       type = 'text/plain; charset=utf-8';
-      body = 'User-agent: *\nDisallow: /admin/\nDisallow: /api/\nDisallow: /carrito.html\nDisallow: /checkout.html\nDisallow: /gracias.html\nDisallow: /estado.html\n' + (base ? `\nSitemap: ${base}/sitemap.xml\n` : '');
+      body = 'User-agent: *\nDisallow: /admin/\nDisallow: /api/\nDisallow: /carrito.html\nDisallow: /checkout.html\nDisallow: /gracias.html\nDisallow: /estado.html\n\n' +\n        'User-agent: OAI-SearchBot\nAllow: /\nDisallow: /admin/\nDisallow: /api/\nDisallow: /carrito.html\nDisallow: /checkout.html\nDisallow: /gracias.html\nDisallow: /estado.html\n' +\n        (base ? `\nSitemap: ${base}/sitemap.xml\n` : '');
     } else {
       type = 'application/xml; charset=utf-8';
       body = sitemapXml(base);
