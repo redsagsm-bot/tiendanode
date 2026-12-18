@@ -90,7 +90,7 @@
   }
 
   // ------------------------------------------------------------ Shell
-  const TABS = [['dashboard', 'Dashboard'], ['productos', 'Productos'], ['inventario', 'Inventario eSIM'], ['pedidos', 'Pedidos'], ['clientes', 'Clientes'], ['mensajes', 'Mensajes'], ['ajustes', 'Ajustes']];
+  const TABS = [['dashboard', 'Dashboard'], ['productos', 'Productos'], ['inventario', 'Inventario eSIM'], ['pedidos', 'Pedidos'], ['resenas', 'Reseñas'], ['clientes', 'Clientes'], ['mensajes', 'Mensajes'], ['ajustes', 'Ajustes']];
   let main;
   function renderShell() {
     main = h('main', { class: 'container admin-main', id: 'main' });
@@ -139,6 +139,39 @@
           d.lowStock.length ? h('ul', {}, d.lowStock.map((p) => h('li', { text: `${p.name}: ${p.stock} ${p.type === 'esim' ? 'códigos' : 'piezas'}` }))) : h('p', { class: 'muted', text: 'Todo en orden.' })),
         h('div', { class: 'panel' }, h('h2', { text: 'Pedidos por estado' }), d.byStatus.length ? h('ul', {}, d.byStatus.map((s) => h('li', { text: `${s.label}: ${s.n}` }))) : h('p', { class: 'muted', text: 'Aún no hay pedidos.' }))));
     requestAnimationFrame(() => drawChart(canvas, d.daily));
+  };
+
+  // ------------------------------------------------------------ Reseñas de productos
+  VIEWS.resenas = async () => {
+    let status = ['pending','approved','rejected'].includes(new URLSearchParams(location.hash.slice(1)).get('status')) ? new URLSearchParams(location.hash.slice(1)).get('status') : 'pending';
+    const labels = { pending: 'Pendientes', approved: 'Aprobadas', rejected: 'Rechazadas' };
+    const panel = h('div');
+    async function load() {
+      const { reviews } = await api('/api/admin/resenas?status=' + status);
+      const rows = h('tbody');
+      for (const r of reviews) {
+        const actions = status === 'pending'
+          ? h('div', { class: 'inline' },
+              h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { await api('/api/admin/resenas/' + r.id + '/estado', 'POST', { status: 'approved' }); toast('Reseña aprobada'); load(); } catch (e) { alert(e.message); } }, text: 'Aprobar' }),
+              h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { try { await api('/api/admin/resenas/' + r.id + '/estado', 'POST', { status: 'rejected' }); toast('Reseña rechazada'); load(); } catch (e) { alert(e.message); } }, text: 'Rechazar' }))
+          : h('span', { class: 'muted', text: labels[r.status] });
+        rows.append(h('tr', {},
+          h('td', {}, h('strong', { text: r.product_name || 'Producto' }), h('div', { class: 'muted', text: 'Pedido verificado' })),
+          h('td', {}, h('strong', { text: r.customer_name }), h('div', { class: 'muted', text: date(r.created_at) })),
+          h('td', { text: '★'.repeat(r.rating) + '☆'.repeat(5-r.rating) + ' (' + r.rating + '/5)' }),
+          h('td', {}, r.title ? h('strong', { text: r.title }) : null, h('p', { text: r.body, style: { whiteSpace: 'pre-wrap', maxWidth: '440px', margin: '.25rem 0' } })),
+          h('td', {}, actions)));
+      }
+      clear(panel).append(
+        h('div', { class: 'toolbar' }, h('h1', { style: { margin: 0, flex: 1 }, text: 'Administrar reseñas' }),
+          h('select', { value: status, onchange: (e) => { status = e.target.value; load(); } },
+            ...Object.entries(labels).map(([v,l]) => h('option', { value: v, text: l })))),
+        h('p', { class: 'muted', text: 'Solo se muestran opiniones enviadas mediante invitaciones vinculadas a pedidos pagados. Las reseñas pendientes no son públicas.' }),
+        reviews.length ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Producto', 'Comprador', 'Calificación', 'Opinión', 'Administración'].map((t) => h('th', { text: t })))), rows))
+          : h('div', { class: 'panel' }, h('p', { class: 'muted', text: 'No hay reseñas en esta categoría.' })));
+    }
+    clear(main).append(panel);
+    await load();
   };
 
   // ------------------------------------------------------------ Productos
