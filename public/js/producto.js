@@ -58,6 +58,28 @@ document.addEventListener('DOMContentLoaded', async () => {
           h('li', { text: out ? 'Agotado' : p.stock <= 5 ? `¡Últimas ${p.stock} piezas!` : 'Disponible' })),
         h('p', { style: { whiteSpace: 'pre-line' }, text: p.description || '' }),
         buy)));
+    const reviewsBox = h('section', { class: 'panel mt', id: 'product-reviews', 'aria-live': 'polite' },
+      h('h2', { text: 'Opiniones de compradores' }),
+      h('p', { class: 'muted', text: 'Las opiniones publicadas corresponden a compradores que realizaron una compra verificada.' }),
+      h('p', { class: 'muted', text: 'Cargando opiniones…' }));
+    box.append(reviewsBox);
+    try {
+      const data = await api('/api/productos/' + id + '/resenas');
+      const summary = data.summary || { count: 0, average: 0 };
+      const starText = summary.count ? '★'.repeat(Math.round(summary.average)) + '☆'.repeat(5 - Math.round(summary.average)) : 'Aún sin calificaciones';
+      clear(reviewsBox).append(
+        h('h2', { text: 'Opiniones de compradores' }),
+        h('div', { style: { fontSize: '1.15rem', fontWeight: '700' } }, starText, summary.count ? ' ' + summary.average + '/5 · ' + summary.count + (summary.count === 1 ? ' opinión' : ' opiniones') : ''),
+        h('p', { class: 'muted', text: 'Las opiniones publicadas corresponden a compradores que realizaron una compra verificada.' }),
+        ...(data.reviews || []).map((r) => h('article', { class: 'panel mt' },
+          h('div', { style: { color: '#b7791f', fontSize: '1.1rem' }, text: '★'.repeat(r.rating) + '☆'.repeat(5-r.rating) }),
+          r.title ? h('h3', { text: r.title }) : null,
+          h('p', { text: r.body, style: { whiteSpace: 'pre-wrap' } }),
+          h('p', { class: 'muted', text: r.name + ' · Compra verificada' }))));
+      if (!summary.count) reviewsBox.append(h('p', { class: 'muted', text: 'Este producto todavía no tiene opiniones publicadas.' }));
+    } catch {
+      clear(reviewsBox).append(h('h2', { text: 'Opiniones de compradores' }), h('p', { class: 'muted', text: 'Las opiniones estarán disponibles próximamente.' }));
+    }
     App.trackTikTok('ViewContent', App.tiktokProductParams(p, 1));
   } catch (e) {
     if (e.status !== 404 && box.querySelector('h1')) return;
