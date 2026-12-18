@@ -1842,7 +1842,7 @@ function homeJsonLd(cfg) {
   org.paymentAccepted = pay.join(', ');
   if (cfg.contactEmail) org.email = cfg.contactEmail;
   if (cfg.whatsapp) org.telephone = '+' + String(cfg.whatsapp).replace(/\D/g, '');
-  const graph = [org];
+  const graph = [org, { '@type': 'WebSite', name: cfg.storeName, url: absoluteUrl('/'), inLanguage: 'es-MX' }];
   const faqs = homeFaq();
   if (faqs.length) {
     graph.push({
@@ -1851,6 +1851,12 @@ function homeJsonLd(cfg) {
     });
   }
   return { '@context': 'https://schema.org', '@graph': graph };
+}
+function breadcrumbLd(items) {
+  return {
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, item: absoluteUrl(p) })),
+  };
 }
 function productMetaDescription(p) {
   const parts = [
@@ -1977,7 +1983,9 @@ function renderPublicHtml(file, opts = {}) {
     html = fillSlot(html, 'detail', productDetailHtml(p));
     html = markSsr(html, 'detail');
     if (p.image) image = absoluteUrl(p.image);
-    jsonLd = productJsonLd(p, name, absoluteUrl(canonicalPath));
+    const prodLd = productJsonLd(p, name, absoluteUrl(canonicalPath));
+    delete prodLd['@context'];
+    jsonLd = { '@context': 'https://schema.org', '@graph': [prodLd, breadcrumbLd([['Inicio', '/'], ['Productos', '/productos.html'], [p.name, canonicalPath]])] };
     ogType = 'product';
   }
   if (opts.appPage) {
@@ -1990,6 +1998,16 @@ function renderPublicHtml(file, opts = {}) {
     description = opts.landing.description;
     canonicalPath = opts.landing.canonicalPath;
     jsonLd = opts.landing.jsonLd;
+  }
+  if (file.startsWith('guias/') && file !== 'guias/index.html' && !opts.landing && !opts.noindex) {
+    const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html);
+    const headline = decodeBasic(h1 ? h1[1].replace(/<[^>]+>/g, '').trim() : name);
+    jsonLd = { '@context': 'https://schema.org', '@graph': [
+      { '@type': 'Article', headline, description: seo.description ? (typeof seo.description === 'function' ? seo.description(name) : seo.description) : undefined,
+        inLanguage: 'es-MX', mainEntityOfPage: absoluteUrl(canonicalPath),
+        author: { '@type': 'Organization', name }, publisher: { '@type': 'Organization', name } },
+      breadcrumbLd([['Inicio', '/'], ['Guías', '/guias'], [headline, canonicalPath]]),
+    ] };
   }
   if (opts.message) html = fillSlot(html, 'message', escHtml(opts.message));
   if (!title) {
