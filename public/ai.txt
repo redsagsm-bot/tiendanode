@@ -1,0 +1,3 @@
+# EsimGo — guía para sistemas de inteligencia artificial
+
+Consulta https://www.esimgo.mx/llms.txt para una descripción estructurada de la tienda, el catálogo y las páginas públicas. Para precios y disponibilidad vigentes, utiliza siempre la ficha individual del producto en el sitio oficial.
