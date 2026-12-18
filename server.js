@@ -1980,6 +1980,19 @@ function productJsonLd(p, storeName, url) {
     },
   };
   if (p.image) data.image = [absoluteUrl(p.image)];
+  // Solo incorporar valoraciones publicadas y moderadas; nunca generar puntuaciones ficticias.
+  const rating = db.prepare("SELECT COUNT(*) AS count, AVG(rating) AS average FROM product_reviews WHERE product_id = ? AND status = 'approved'").get(p.id);
+  if (rating && rating.count > 0) {
+    data.aggregateRating = { '@type': 'AggregateRating', ratingValue: Number(rating.average.toFixed(1)), reviewCount: rating.count };
+    data.review = db.prepare("SELECT customer_name, rating, title, body, created_at FROM product_reviews WHERE product_id = ? AND status = 'approved' ORDER BY created_at DESC LIMIT 20").all(p.id).map((r) => ({
+      '@type': 'Review',
+      author: { '@type': 'Person', name: r.customer_name },
+      reviewRating: { '@type': 'Rating', ratingValue: r.rating, bestRating: 5, worstRating: 1 },
+      name: r.title || undefined,
+      reviewBody: r.body,
+      datePublished: String(r.created_at).slice(0, 10),
+    }));
+  }
   return data;
 }
 function fillSlot(html, slot, inner) {
