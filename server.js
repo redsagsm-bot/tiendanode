@@ -1852,7 +1852,25 @@ function homeJsonLd(cfg) {
   }
   return { '@context': 'https://schema.org', '@graph': graph };
 }
+function productMetaDescription(p) {
+  const parts = [
+    `${p.name} de ${p.carrier}.`,
+    p.dataAmount ? `Datos: ${p.dataAmount}.` : '',
+    p.validityDays ? `Vigencia: ${p.validityDays} días.` : '',
+    `Precio: ${formatMxn(p.price)}.`,
+    p.description || '',
+  ].filter(Boolean);
+  return metaDesc(parts.join(' '), `${p.name} de ${p.carrier}. Precio ${formatMxn(p.price)}.`);
+}
 function productJsonLd(p, storeName, url) {
+  const properties = [];
+  if (p.dataAmount) properties.push({ '@type': 'PropertyValue', name: 'Datos incluidos', value: p.dataAmount });
+  if (p.validityDays) properties.push({ '@type': 'PropertyValue', name: 'Vigencia', value: `${p.validityDays} días` });
+  properties.push({
+    '@type': 'PropertyValue',
+    name: 'Tipo de producto',
+    value: p.type === 'esim' ? 'eSIM' : p.type === 'electronicos' ? 'Electrónicos' : 'SIM física',
+  });
   const data = {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -1861,6 +1879,7 @@ function productJsonLd(p, storeName, url) {
     sku: String(p.id),
     brand: { '@type': 'Brand', name: p.carrier },
     category: p.type === 'esim' ? 'eSIM' : p.type === 'electronicos' ? 'Electrónicos' : 'SIM',
+    additionalProperty: properties,
     offers: {
       '@type': 'Offer',
       url,
@@ -1953,7 +1972,7 @@ function renderPublicHtml(file, opts = {}) {
   if (opts.product) {
     const p = opts.product;
     title = `${p.name} | ${name}`;
-    description = metaDesc(p.description, `${p.name} de ${p.carrier}. Precio ${formatMxn(p.price)}.`);
+    description = productMetaDescription(p);
     canonicalPath = '/producto.html?id=' + p.id;
     html = fillSlot(html, 'detail', productDetailHtml(p));
     html = markSsr(html, 'detail');
