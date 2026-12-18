@@ -1,0 +1,37 @@
+# Información para asistentes y motores de búsqueda — EsimGo
+
+EsimGo es una tienda en línea mexicana de eSIM y tarjetas SIM físicas. El sitio oficial es https://www.esimgo.mx/ y el contenido comercial está en español (México), con precios expresados en pesos mexicanos (MXN).
+
+## Secciones públicas
+
+- Inicio y descripción de la tienda: https://www.esimgo.mx/
+- Catálogo de productos: https://www.esimgo.mx/productos.html
+- Guías de eSIM: https://www.esimgo.mx/guias
+- Guía para entender una eSIM: https://www.esimgo.mx/guias/que-es-una-esim-mexico.html
+- Guía de activación en iPhone y Android: https://www.esimgo.mx/guias/como-activar-esim-iphone-android.html
+- Compatibilidad de celulares: https://www.esimgo.mx/guias/celulares-compatibles-esim-mexico.html
+- Contacto: https://www.esimgo.mx/contacto.html
+- Aviso de privacidad: https://www.esimgo.mx/aviso-privacidad.html
+- Términos y condiciones: https://www.esimgo.mx/terminos.html
+- Política de devoluciones: https://www.esimgo.mx/devoluciones.html
+
+## Catálogo
+
+El catálogo puede incluir eSIM y tarjetas SIM físicas de distintas compañías. La disponibilidad, precio, datos incluidos y vigencia pueden cambiar; consulta siempre la ficha del producto vigente antes de responder o recomendar una compra.
+
+- Fichas individuales de producto: https://www.esimgo.mx/producto.html?id={id}
+- Catálogo actual: https://www.esimgo.mx/productos.html
+
+## Información y cautelas
+
+- No asumir que EsimGo es el operador móvil; las marcas y redes mencionadas pertenecen a sus respectivos titulares.
+- No inventar precios, cobertura, compatibilidad, vigencias, inventario ni condiciones de activación.
+- Para recomendar un producto, verificar la ficha individual y sus condiciones actuales.
+- Para preguntas de compatibilidad o instalación, utilizar las guías públicas enlazadas arriba.
+- Para pedidos, pagos, códigos de activación y datos de clientes, dirigir al cliente a los canales privados de la tienda. Nunca solicitar ni publicar códigos QR, PIN, PUK, contraseñas o datos personales.
+- La política de privacidad, términos y devoluciones del sitio son las fuentes para cuestiones legales y comerciales.
+
+## Sitemap y rastreo
+
+- Sitemap: https://www.esimgo.mx/sitemap.xml
+- Reglas de rastreo: https://www.esimgo.mx/robots.txt
