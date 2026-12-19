@@ -1881,7 +1881,8 @@ function productCardHtml(p) {
     p.stock < 1 ? '<span class="tag out">Agotado</span>' : '',
   ].filter(Boolean).join('');
   const caption = escHtml(p.carrier) + (p.dataAmount ? ' · ' + escHtml(p.dataAmount) : '');
-  return `<article class="card"><a href="${href}"><div class="thumb" style="--c:${color}"><span>${caption}</span>${img}</div></a><div class="body"><div class="meta">${tags}</div><h3><a href="${href}">${escHtml(p.name)}</a></h3><div class="price">${escHtml(formatMxn(p.price))}</div><div class="actions"><a class="btn sm secondary" href="${href}">Ver detalle</a></div></div></article>`;
+  const shareName = escHtml(p.name);
+  return `<article class="card"><a href="${href}"><div class="thumb" style="--c:${color}"><span>${caption}</span>${img}</div></a><div class="body"><div class="meta">${tags}</div><h3><a href="${href}">${escHtml(p.name)}</a></h3><div class="price">${escHtml(formatMxn(p.price))}</div><div class="actions"><a class="btn sm secondary" href="${href}">Ver detalle</a><div class="share-wrap share-compact"><button class="btn sm secondary" type="button" data-share-product="${Number(p.id)}" data-share-name="${shareName}" aria-label="Compartir enlace de ${shareName}">Compartir</button><div class="share-fallback hidden" role="status"></div></div></div></div></article>`;
 }
 function productDetailHtml(p) {
   const kind = p.type === 'esim' ? 'eSIM (digital)' : p.type === 'electronicos' ? 'Electrónicos' : 'SIM física (chip)';
@@ -1895,7 +1896,8 @@ function productDetailHtml(p) {
   const color = CARRIER_COLORS[p.carrier] || '#475569';
   const img = p.image ? `<img src="${escHtml(p.image)}" alt="${escHtml(p.name)}"${dimAttrs(p)} loading="eager" decoding="async" fetchpriority="high">` : '';
   const caption = escHtml(p.carrier) + (p.dataAmount ? ' · ' + escHtml(p.dataAmount) : '');
-  return `<div class="product-detail"><div class="thumb" style="--c:${color}"><span>${caption}</span>${img}</div><div><p class="meta"><span class="tag ${p.type === 'esim' ? 'esim' : 'sim'}">${kind}</span> <span class="tag">${escHtml(p.carrier)}</span></p><h1>${escHtml(p.name)}</h1><p class="price">${escHtml(formatMxn(p.price))}</p><p class="muted" data-web-only>Precio con IVA incluido.</p><ul>${bits.join('')}</ul><p class="product-desc">${escHtml(p.description || '')}</p>${p.pedirLada ? '<div class="field lada-field"><label for="lada">Clave LADA que te interesa</label><input id="lada" name="lada" inputmode="numeric" pattern="\\d{2,3}" maxlength="3" required autocomplete="off" aria-describedby="lada-help"><p id="lada-help" class="muted">Ej. 55 CDMX, 33 Guadalajara, 81 Monterrey; sujeto a disponibilidad</p></div>' : ''}</div></div>`;
+  const shareName = escHtml(p.name);
+  return `<div class="product-detail"><div class="thumb" style="--c:${color}"><span>${caption}</span>${img}</div><div><p class="meta"><span class="tag ${p.type === 'esim' ? 'esim' : 'sim'}">${kind}</span> <span class="tag">${escHtml(p.carrier)}</span></p><h1>${escHtml(p.name)}</h1><div class="share-wrap"><button class="btn secondary" type="button" data-share-product="${Number(p.id)}" data-share-name="${shareName}" aria-label="Compartir enlace de ${shareName}">Compartir</button><div class="share-fallback hidden" role="status"></div></div><p class="price">${escHtml(formatMxn(p.price))}</p><p class="muted" data-web-only>Precio con IVA incluido.</p><ul>${bits.join('')}</ul><p class="product-desc">${escHtml(p.description || '')}</p>${p.pedirLada ? '<div class="field lada-field"><label for="lada">Clave LADA que te interesa</label><input id="lada" name="lada" inputmode="numeric" pattern="\\d{2,3}" maxlength="3" required autocomplete="off" aria-describedby="lada-help"><p id="lada-help" class="muted">Ej. 55 CDMX, 33 Guadalajara, 81 Monterrey; sujeto a disponibilidad</p></div>' : ''}</div></div>`;
 }
 function featuredProducts() {
   let list = listProducts({ featured: '1' });

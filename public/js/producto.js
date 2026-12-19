@@ -49,6 +49,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       h('div', {},
         h('div', { class: 'card-meta' }, h('span', { class: 'tag ' + p.type, text: App.typeLabel(p.type, true) }), ' ', h('span', { class: 'tag', text: p.carrier })),
         h('h1', { text: p.name }),
+        App.shareButton(p),
         h('p', { class: 'price', style: { fontSize: '1.8rem', fontWeight: '800', margin: '0' }, text: money(p.price) }),
         h('p', { class: 'muted', text: 'Precio con IVA incluido.' }),
         h('ul', {},

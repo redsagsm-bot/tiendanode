@@ -297,6 +297,7 @@ async function main() {
   ok(/<title>Catálogo de eSIM y chips: Telcel, AT&amp;T, Bait, Movistar y Unefon \| eSIMGO\.MX<\/title>/.test(r.text), 'Productos: título', (r.text.match(/<title>[^<]*<\/title>/) || [])[0]);
   ok(/rel="canonical" href="https:\/\/www\.esimgo\.mx\/productos\.html"/.test(r.text), 'Productos: canonical');
   ok((r.text.match(/producto\.html\?id=/g) || []).length >= 8, 'Catálogo renderizado en el HTML');
+  ok(/data-share-product="/.test(r.text) && />Compartir<\/button>/.test(r.text), 'Catálogo: botón Compartir en las tarjetas');
   r = await pub.get('/contacto.html');
   ok(/<title>Contacto \| eSIMGO\.MX<\/title>/.test(r.text) && /<h1>Contacto<\/h1>/.test(r.text) && /rel="canonical" href="https:\/\/www\.esimgo\.mx\/contacto\.html"/.test(r.text), 'Contacto: título, H1 y canonical');
   r = await pub.get('/producto.html?id=1');
@@ -305,6 +306,7 @@ async function main() {
   ok(/Producto de EJEMPLO/.test(r.text), 'Producto: descripción en el HTML');
   ok(/<title>\[EJEMPLO\] eSIM Telcel 5 GB · 30 días \| eSIMGO\.MX<\/title>/.test(r.text), 'Producto: título con el nombre', (r.text.match(/<title>[^<]*<\/title>/) || [])[0]);
   ok(/rel="canonical" href="https:\/\/www\.esimgo\.mx\/producto\.html\?id=1"/.test(r.text), 'Producto: canonical');
+  ok(/data-share-product="1"/.test(r.text) && /aria-label="Compartir enlace de /.test(r.text) && />Compartir<\/button>/.test(r.text), 'Producto: botón Compartir en el HTML');
   ok(/"@type":"Product"/.test(r.text) && /"priceCurrency":"MXN"/.test(r.text) && /"price":"299\.00"/.test(r.text) && /schema\.org\/InStock/.test(r.text), 'Producto: JSON-LD Offer');
   ok(!/<div class="spinner"/.test(r.text), 'Producto: el HTML no se queda en el spinner');
   r = await pub.get('/producto.html');
@@ -1217,9 +1219,22 @@ async function browserTests(A) {
     ok(await waitFor('document.querySelectorAll("#featured .card").length > 0'), 'Navegador: inicio muestra destacados');
     await nav('/productos.html?type=sim');
     ok(await waitFor('document.querySelectorAll("#list .card").length > 0 && [...document.querySelectorAll("#list .tag.sim")].length === document.querySelectorAll("#list .card").length'), 'Navegador: filtro de productos desde la URL');
+    ok(await evalJs('[...document.querySelectorAll("#list .card")].every(c=>!!c.querySelector("[data-share-product]") && c.querySelector("[data-share-product]").textContent==="Compartir")'), 'Navegador: cada tarjeta del catálogo tiene Compartir');
+    await evalJs(`(()=>{window.__shareCalls=[];Object.defineProperty(navigator,"share",{configurable:true,writable:true,value:async(data)=>{window.__shareCalls.push(data)}});Object.defineProperty(navigator,"canShare",{configurable:true,writable:true,value:()=>true});const card=document.querySelector("#list .card");window.__cardShareId=card.querySelector("[data-share-product]").getAttribute("data-share-product");card.querySelector("[data-share-product]").click();return true})()`);
+    ok(await waitFor('window.__shareCalls && window.__shareCalls.length===1 && location.pathname.endsWith("productos.html")'), 'Navegador: Compartir en la tarjeta no abre la ficha');
+    ok(await evalJs('window.__shareCalls[0] && window.__shareCalls[0].url === "https://www.esimgo.mx/producto.html?id="+window.__cardShareId'), 'Navegador: la tarjeta comparte el enlace de ese producto');
     const pid = await evalJs('fetch("/api/productos?carrier=AT%26T").then(r=>r.json()).then(j=>j.productos[0].id)');
     await nav('/producto.html?id=' + pid);
     ok(await waitFor('[...document.querySelectorAll("#detail button")].some(b => b.textContent === "Agregar al carrito")'), 'Navegador: detalle de producto');
+    ok(await waitFor('!!document.querySelector("#detail [data-share-product]") && document.querySelector("#detail [data-share-product]").textContent === "Compartir"'), 'Navegador: ficha muestra el botón Compartir');
+    ok(await evalJs(`(()=>{const b=document.querySelector("#detail [data-share-product]");return !!(b && b.getAttribute("aria-label") && /^Compartir enlace de /.test(b.getAttribute("aria-label")) && b.getAttribute("data-share-product")===String(${pid}) && App.productShareUrl(${pid})==="https://www.esimgo.mx/producto.html?id="+${pid});})()`), 'Navegador: Compartir usa la URL pública canónica del producto');
+    await evalJs(`(()=>{window.__shareCalls=[];Object.defineProperty(navigator,"share",{configurable:true,writable:true,value:async(data)=>{window.__shareCalls.push(data)}});Object.defineProperty(navigator,"canShare",{configurable:true,writable:true,value:()=>true});document.querySelector("#detail [data-share-product]").click();return true})()`);
+    ok(await waitFor('window.__shareCalls && window.__shareCalls.length===1'), 'Navegador: Compartir abre el diálogo nativo cuando existe navigator.share');
+    ok(await evalJs(`window.__shareCalls[0] && window.__shareCalls[0].url === "https://www.esimgo.mx/producto.html?id="+${pid} && !/app=android/.test(window.__shareCalls[0].url)`), 'Navegador: el enlace compartido es el de ese producto');
+    await evalJs(`(()=>{window.__copied="";Object.defineProperty(navigator,"share",{configurable:true,writable:true,value:undefined});Object.defineProperty(navigator,"clipboard",{configurable:true,writable:true,value:{writeText:async(t)=>{window.__copied=t}}});document.querySelector("#detail [data-share-product]").click();return true})()`);
+    ok(await waitFor('window.__copied === "https://www.esimgo.mx/producto.html?id="+'+pid+' && document.getElementById("toast") && document.getElementById("toast").textContent === "Enlace copiado"'), 'Navegador: sin share nativo copia el enlace y avisa');
+    await evalJs(`(()=>{Object.defineProperty(navigator,"share",{configurable:true,writable:true,value:undefined});Object.defineProperty(navigator,"clipboard",{configurable:true,writable:true,value:{writeText:async()=>{throw new Error("no")}}});document.execCommand=()=>false;document.querySelector("#detail [data-share-product]").click();return true})()`);
+    ok(await waitFor('!!document.querySelector("#detail .share-fallback:not(.hidden) input.share-url") && document.querySelector("#detail .share-url").value === "https://www.esimgo.mx/producto.html?id="+'+pid), 'Navegador: si copiar falla, muestra el enlace');
     ok(await evalJs('(window.__ttqEvents||[]).some(e=>e&&e.event==="ViewContent")'), 'Navegador: ViewContent de TikTok en la ficha');
     await evalJs('localStorage.clear(); [...document.querySelectorAll("#detail button")].find(b=>b.textContent==="Agregar al carrito").click(); true');
     ok(await evalJs('JSON.parse(localStorage.getItem("carrito_v1"))[0].qty === 1'), 'Navegador: agregar al carrito (localStorage)');
@@ -1273,6 +1288,9 @@ async function browserTests(A) {
     await nav('/producto.html?id=' + pid);
     ok(await waitFor('document.querySelector("#detail h1") && document.querySelector("#detail .price")'), 'Modo app: ficha del producto con precio');
     ok(await evalJs('[...document.querySelectorAll("#detail button")].some(b => b.textContent === "Agregar al carrito") && /IVA/.test(document.getElementById("detail").innerText)'), 'Modo app: ficha con precio y Agregar al carrito');
+    ok(await evalJs('!!document.querySelector("#detail [data-share-product]") && document.querySelector("#detail [data-share-product]").offsetParent !== null && document.querySelector("#detail [data-share-product]").textContent === "Compartir"'), 'Modo app: ficha muestra Compartir');
+    await evalJs(`(()=>{window.__shareCalls=[];Object.defineProperty(navigator,"share",{configurable:true,writable:true,value:async(data)=>{window.__shareCalls.push(data)}});Object.defineProperty(navigator,"canShare",{configurable:true,writable:true,value:()=>true});document.querySelector("#detail [data-share-product]").click();return true})()`);
+    ok(await waitFor('window.__shareCalls && window.__shareCalls[0] && window.__shareCalls[0].url === "https://www.esimgo.mx/producto.html?id="+'+pid+' && !/app=/.test(window.__shareCalls[0].url)'), 'Modo app: Compartir usa el enlace público del producto, sin app=android');
     await evalJs('localStorage.clear(); [...document.querySelectorAll("#detail button")].find(b=>b.textContent==="Agregar al carrito").click(); true');
     ok(await evalJs('JSON.parse(localStorage.getItem("carrito_v1"))[0].qty === 1'), 'Modo app: agregar al carrito (localStorage)');
     await nav('/carrito.html');
