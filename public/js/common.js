@@ -100,7 +100,93 @@
           p.pedirLada && !out
             ? h('a', { class: 'btn sm', href: 'producto.html?id=' + p.id, text: 'Elegir LADA' })
             : h('button', { class: 'btn sm', type: 'button', disabled: out, onclick: () => { Cart.add(p.id, 1, { product: p }); toast('Agregado al carrito'); }, text: out ? 'Agotado' : 'Agregar' }),
-          h('a', { class: 'btn sm secondary', href: 'producto.html?id=' + p.id, text: 'Ver detalle' }))));
+          h('a', { class: 'btn sm secondary', href: 'producto.html?id=' + p.id, text: 'Ver detalle' }),
+          shareButton(p, { compact: true }))));
+  }
+
+  const PUBLIC_ORIGIN = 'https://www.esimgo.mx';
+  function productShareUrl(id) {
+    const n = Number(id);
+    if (!Number.isInteger(n) || n < 1) return PUBLIC_ORIGIN + '/productos.html';
+    try {
+      const canon = document.querySelector('link[rel="canonical"]');
+      if (canon && canon.href) {
+        const u = new URL(canon.href, location.href);
+        if (/\/producto\.html$/i.test(u.pathname) && u.searchParams.get('id') === String(n)) {
+          return PUBLIC_ORIGIN + '/producto.html?id=' + n;
+        }
+      }
+    } catch { /* usar la URL pública canónica */ }
+    return PUBLIC_ORIGIN + '/producto.html?id=' + n;
+  }
+  function shareButton(p, opts = {}) {
+    const name = (p && p.name) || 'este producto';
+    return h('div', { class: 'share-wrap' + (opts.compact ? ' share-compact' : '') },
+      h('button', {
+        class: opts.compact ? 'btn sm secondary' : 'btn secondary',
+        type: 'button',
+        'data-share-product': String(p.id),
+        'data-share-name': name,
+        'aria-label': 'Compartir enlace de ' + name,
+        text: 'Compartir',
+      }),
+      h('div', { class: 'share-fallback hidden', role: 'status' }));
+  }
+  async function copyShareUrl(url) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(url);
+        return;
+      } catch { /* intentar el método antiguo */ }
+    }
+    const ta = document.createElement('textarea');
+    ta.value = url;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.append(ta);
+    ta.select();
+    let copied = false;
+    try { copied = document.execCommand('copy'); } catch { copied = false; }
+    ta.remove();
+    if (!copied) throw new Error('copy');
+  }
+  function showShareFallback(statusEl, url) {
+    if (!statusEl) { toast('Copia este enlace: ' + url); return; }
+    clear(statusEl);
+    statusEl.classList.remove('hidden');
+    statusEl.append(
+      h('p', { class: 'muted', text: 'Copia este enlace:' }),
+      h('input', { class: 'share-url', type: 'text', readonly: true, value: url, 'aria-label': 'Enlace del producto' }));
+    const input = statusEl.querySelector('input');
+    if (input) { input.focus(); input.select(); }
+  }
+  async function shareProduct(p, opts = {}) {
+    const name = (p && p.name) || 'Producto';
+    const url = productShareUrl(p && p.id);
+    const statusEl = opts.statusEl;
+    if (statusEl) { clear(statusEl); statusEl.classList.add('hidden'); }
+    const payload = { title: name, text: name, url };
+    if (typeof navigator.share === 'function') {
+      let can = true;
+      try { if (typeof navigator.canShare === 'function') can = navigator.canShare(payload); } catch { can = true; }
+      if (can) {
+        try {
+          await navigator.share(payload);
+          return 'shared';
+        } catch (err) {
+          if (err && err.name === 'AbortError') return 'cancelled';
+        }
+      }
+    }
+    try {
+      await copyShareUrl(url);
+      toast('Enlace copiado');
+      return 'copied';
+    } catch {
+      showShareFallback(statusEl, url);
+      return 'shown';
+    }
   }
 
   let toastTimer;
@@ -163,6 +249,22 @@
     });
   }
   document.addEventListener('click', (e) => {
+    const shareBtn = e.target.closest && e.target.closest('[data-share-product]');
+    if (shareBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const wrap = shareBtn.closest('.share-wrap') || shareBtn.parentElement;
+      let status = wrap && wrap.querySelector('.share-fallback');
+      if (!status && wrap) {
+        status = h('div', { class: 'share-fallback hidden', role: 'status' });
+        wrap.append(status);
+      }
+      shareProduct({
+        id: Number(shareBtn.getAttribute('data-share-product')),
+        name: shareBtn.getAttribute('data-share-name') || '',
+      }, { statusEl: status });
+      return;
+    }
     const a = e.target.closest && e.target.closest('[data-wa-float]');
     if (!a) return;
     try {
@@ -217,7 +319,7 @@
     } catch { /* no bloquear la compra si el píxel falla */ }
   }
 
-  window.App = { APP: !!window.APP_MODE, typeLabel, isPhysical, h, money, clear, $, api, Cart, config, productCard, thumb, toast, notice, waLink, carrierColor, validLada, itemLadaName, trackTikTok, tiktokProductParams, tiktokCartParams };
+  window.App = { APP: !!window.APP_MODE, typeLabel, isPhysical, h, money, clear, $, api, Cart, config, productCard, thumb, toast, notice, waLink, carrierColor, validLada, itemLadaName, trackTikTok, tiktokProductParams, tiktokCartParams, productShareUrl, shareProduct, shareButton };
 })();
 // Carga del SDK de PayPal bajo demanda (client-id viene de /api/config).
 App.loadPayPal = (clientId) => new Promise((resolve, reject) => {
