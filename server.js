@@ -1794,7 +1794,7 @@ const PAGE_SEO = {
   },
   'app.html': {
     title: (n) => `Descarga la app eSIMGO para Android | ${n}`,
-    description: 'Descarga la app eSIMGO para Android: consulta el catálogo de eSIM y chips, las guías y el estado de tus pedidos desde tu celular.',
+    description: 'Descarga la app eSIMGO para Android: ve precios, agrega eSIM y chips al carrito y completa tu compra desde tu celular.',
     path: '/app',
   },
   'guias/index.html': {
@@ -2030,7 +2030,7 @@ function buildHead({ title, description, canonical, image, name, jsonLd, nonce, 
     '<link rel="icon" href="/img/favicon.svg" type="image/svg+xml">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">',
     '<link rel="manifest" href="/manifest.webmanifest">',
-    // Modo app (Android/TWA): oculta precios y pagos solo dentro de la app; fuera de ella no hace nada.
+    // Modo app (Android/TWA): detecta la app para ocultar la descarga; precios y pagos se ven igual que en la web.
     '<script src="/js/appmode.js"></script>',
   ];
   if (canonical) lines.push(`<link rel="canonical" href="${escHtml(canonical)}">`);

@@ -1,6 +1,5 @@
 'use strict';
 document.addEventListener('DOMContentLoaded', async () => {
-  if (window.APP_BLOCKED) return; // modo app: sin carrito ni pagos
   const { api, clear, h, $, money, Cart, config, notice, waLink } = App;
   const form = $('#checkout-form'), msg = $('#form-msg'), summary = $('#summary');
   const cfg = await config();

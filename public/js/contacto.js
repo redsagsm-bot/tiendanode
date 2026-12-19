@@ -12,6 +12,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (err) { notice(msg, err.message); } finally { btn.disabled = false; }
   });
   const c = await config();
-  if (c.whatsapp && !App.APP) $('#contact-wa').append(' ', h('a', { class: 'btn green sm', href: waLink(c.whatsapp, 'Hola, tengo una pregunta'), target: '_blank', rel: 'noopener', text: 'Abrir WhatsApp' }));
+  if (c.whatsapp) $('#contact-wa').append(' ', h('a', { class: 'btn green sm', href: waLink(c.whatsapp, 'Hola, tengo una pregunta'), target: '_blank', rel: 'noopener', text: 'Abrir WhatsApp' }));
   if (c.contactEmail) $('#contact-email').append('Correo: ', h('a', { href: 'mailto:' + c.contactEmail, text: c.contactEmail }));
 });

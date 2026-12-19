@@ -1,12 +1,12 @@
 'use strict';
 // Modo app (Android, Trusted Web Activity com.esimgo.app).
 // La app abre /?app=android; además se detecta por document.referrer "android-app://com.esimgo.app".
-// Google Play no permite cobrar bienes digitales con un procesador externo dentro de la app, así que en
-// este modo se ocultan precios, carrito, checkout y todos los métodos de pago. Fuera de la app no cambia nada.
+// Dentro de la app se ocultan el banner y los enlaces de descarga. Precios, carrito, checkout y pagos
+// funcionan igual que en el sitio web. Fuera de la app no cambia nada.
 //
 // El indicador vive en sessionStorage (solo esa pestaña de la app) y NO en cookie ni en almacenamiento persistente: la app
-// comparte cookies y almacenamiento con Chrome del teléfono, y un indicador persistente escondería los
-// precios también al visitar el sitio en el navegador normal.
+// comparte cookies y almacenamiento con Chrome del teléfono, y un indicador persistente cambiaría el sitio
+// también al visitarlo en el navegador normal.
 // Se carga sin "defer" en el <head> para poner la clase antes de pintar y evitar parpadeos.
 (function () {
   var KEY = 'esimgo_app_mode';
@@ -25,43 +25,13 @@
     }
   } catch (e) { on = false; }
   window.APP_MODE = on;
+  window.APP_BLOCKED = false;
   if (!on) return;
-  var root = document.documentElement;
-  root.classList.add('app-mode');
-  // Páginas de compra y pago: no existen en la app.
-  var blocked = /^\/(carrito|checkout|gracias)\.html$/.test(location.pathname);
-  window.APP_BLOCKED = blocked;
-  if (blocked) root.classList.add('app-blocked');
-
-  var PAY_LINKS = 'a[href$="carrito.html"], a[href*="carrito.html?"], a[href*="checkout.html"], a[href*="gracias.html"]';
-  function clean() {
-    var i, el;
-    var marked = document.querySelectorAll('[data-web-only]');
-    for (i = 0; i < marked.length; i++) if (marked[i].parentNode) marked[i].parentNode.removeChild(marked[i]);
-    // Precios, logos de pago y WhatsApp (los inyecta el servidor con el mismo HTML de siempre).
-    var extra = document.querySelectorAll('.card .price, .product-detail .price, .pay-trust, .wa-float');
-    for (i = 0; i < extra.length; i++) if (extra[i].parentNode) extra[i].parentNode.removeChild(extra[i]);
-    var links = document.querySelectorAll(PAY_LINKS);
-    for (i = 0; i < links.length; i++) if (links[i].parentNode) links[i].parentNode.removeChild(links[i]);
-    // Orden por precio: no aplica sin precios.
-    var opts = document.querySelectorAll('option[value^="precio"]');
-    for (i = 0; i < opts.length; i++) opts[i].parentNode.removeChild(opts[i]);
-    if (blocked) {
-      var main = document.getElementById('main') || document.querySelector('main');
-      if (main) {
-        while (main.firstChild) main.removeChild(main.firstChild);
-        var sec = document.createElement('section');
-        var box = document.createElement('div');
-        box.className = 'container app-unavailable';
-        var h1 = document.createElement('h1');
-        h1.textContent = 'No disponible';
-        var p = document.createElement('p');
-        p.textContent = 'Esta función no está disponible en la app.';
-        box.appendChild(h1); box.appendChild(p); sec.appendChild(box); main.appendChild(sec);
-        document.title = 'No disponible';
-        root.classList.add('app-blocked-done');
-      }
-    }
+  document.documentElement.classList.add('app-mode');
+  // Dentro de la app no se ofrece descargar la app otra vez.
+  function hideDownload() {
+    var nodes = document.querySelectorAll('[data-app-link], [data-app-banner], .app-cta');
+    for (var i = 0; i < nodes.length; i++) if (nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', clean); else clean();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hideDownload); else hideDownload();
 })();
