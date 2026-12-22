@@ -16,3 +16,14 @@ dialog .dlg-body{padding:1.2rem;max-height:80vh;overflow:auto}dialog .dlg-foot{d
 .chart{width:100%;height:240px;background:#fff;border-radius:12px;border:1px solid var(--border)}
 .inline{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}.inline input[type=checkbox]{width:auto}
 pre.notes{white-space:pre-wrap;background:#f8fafc;padding:.6rem;border-radius:8px;font-size:.85rem}
+.seo-count{display:block;font-size:.82rem;color:var(--muted);margin:-.35rem 0 .7rem}
+.seo-count.ok{color:#15803d}.seo-count.warn{color:#b45309}.seo-count.bad{color:var(--danger)}
+.seo-serp{background:#fff;border:1px solid var(--border);border-radius:12px;padding:.9rem 1rem;margin:.4rem 0 1rem;max-width:600px}
+.seo-serp-url{color:#202124;font-size:.82rem}
+.seo-serp-title{color:#1a0dab;font-size:1.15rem;line-height:1.3;margin:.15rem 0}
+.seo-serp-desc{color:#4d5156;font-size:.9rem}
+.seo-badge{display:inline-block;border-radius:999px;padding:.15rem .55rem;font-size:.78rem;font-weight:700}
+.seo-badge.ok{background:#dcfce7;color:#166534}.seo-badge.warn{background:#fef3c7;color:#92400e}.seo-badge.noindex{background:#e2e8f0;color:#334155}
+.seo-issues{margin:.4rem 0 0;padding-left:1.1rem}.seo-issues button.linkish{background:none;border:0;padding:0;color:var(--brand);font:inherit;cursor:pointer;text-align:left}
+.seo-robots{max-height:360px;overflow:auto}
+.seo-editor{border:2px solid #c7d7fe;scroll-margin-top:4.5rem}

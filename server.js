@@ -18,6 +18,7 @@ const { imageSizeFile, optimizeFile } = require('./lib/images');
 const { writeFaviconAssets } = require('./lib/favicon-assets');
 const { writeAppAssets, APK_VERSION } = require('./lib/app-assets');
 const { buildLanding, LASTMOD: LANDING_LASTMOD } = require('./lib/seo-landing');
+const seoAdmin = require('./lib/seo-admin');
 
 // ---------------------------------------------------------------- Config
 const ROOT = __dirname;
@@ -998,7 +999,10 @@ function secHeaders(res, nonce) {
 }
 function json(res, status, obj, extraHeaders = {}) {
   const body = JSON.stringify(obj);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body), ...extraHeaders });
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body), ...extraHeaders };
+  const robots = typeof res.getHeader === 'function' ? res.getHeader('X-Robots-Tag') : '';
+  if (robots && !headers['X-Robots-Tag']) headers['X-Robots-Tag'] = robots;
+  res.writeHead(status, headers);
   res.end(body);
 }
 function readBody(req, limit) {
@@ -1726,6 +1730,35 @@ admin('POST', '/api/admin/telegram-test', async () => {
   catch (e) { fail(502, 'Error Telegram: ' + e.message); }
   return { ok: true };
 });
+admin('GET', '/api/admin/seo', () => seoAdminPayload());
+admin('PUT', '/api/admin/seo', ({ body }) => {
+  const global = seoAdmin.normalizeGlobal(body.global || body, { fail });
+  seoAdmin.saveGlobal(setSetting, global);
+  return seoAdminPayload();
+});
+admin('PUT', '/api/admin/seo/pagina', ({ body }) => {
+  const key = String(body.key || '');
+  if (!seoAdmin.PAGE_BY_KEY[key]) fail(400, 'Esa página no se puede editar.');
+  const pages = seoAdmin.loadPages(setting);
+  const override = seoAdmin.normalizeOverride(body, { fail });
+  const empty = !override.title && !override.description && !override.canonical && !override.ogTitle && !override.ogDescription && !override.ogImage && !override.noindex;
+  if (empty) delete pages[key];
+  else pages[key] = override;
+  seoAdmin.savePages(setSetting, pages);
+  return seoAdminPayload();
+});
+admin('PUT', '/api/admin/seo/producto', ({ body }) => {
+  const id = int(body.id, { min: 1, max: 1e12, name: 'Producto' });
+  const row = db.prepare('SELECT id FROM products WHERE id = ? AND deleted = 0').get(id);
+  if (!row) fail(404, 'Producto no encontrado');
+  const products = seoAdmin.loadProducts(setting);
+  const override = seoAdmin.normalizeOverride(body, { fail });
+  const empty = !override.title && !override.description && !override.canonical && !override.ogTitle && !override.ogDescription && !override.ogImage && !override.noindex;
+  if (empty) delete products[String(id)];
+  else products[String(id)] = override;
+  seoAdmin.saveProducts(setSetting, products);
+  return seoAdminPayload();
+});
 admin('POST', '/api/admin/paypal-test', async () => {
   if (PAYPAL_MOCK) return { ok: true, mock: true };
   const c = paypalConfig();
@@ -2026,7 +2059,115 @@ function shareImage(cfg) {
   if (cfg.logo && FILE_RE.test(cfg.logo)) return absoluteUrl('/uploads/' + cfg.logo);
   return absoluteUrl('/img/favicon.svg');
 }
-function buildHead({ title, description, canonical, image, name, jsonLd, nonce, ogType }) {
+function seoState() {
+  return {
+    global: seoAdmin.loadGlobal(setting),
+    pages: seoAdmin.loadPages(setting),
+    products: seoAdmin.loadProducts(setting),
+  };
+}
+function landingContext(cfg) {
+  return {
+    products: listProducts({}), storeName: (cfg && cfg.storeName) || 'eSIMGO.MX', shippingNote: 'el costo de envío se indica en el checkout',
+    escHtml, decodeBasic, absoluteUrl, productCardHtml, productJsonLd,
+  };
+}
+function defaultSeoForPage(page, cfg) {
+  const name = (cfg && cfg.storeName) || 'eSIMGO.MX';
+  if (page.file.startsWith('landing:')) {
+    const landing = buildLanding(page.file.slice(8), landingContext(cfg));
+    return {
+      title: landing ? landing.title : name,
+      description: landing ? landing.description : '',
+      canonicalPath: landing ? landing.canonicalPath : page.key,
+      image: shareImage(cfg),
+      noindex: false,
+    };
+  }
+  const seo = PAGE_SEO[page.file] || {};
+  let title = seo.title ? seo.title(name) : '';
+  let description = typeof seo.description === 'function' ? seo.description(name) : (seo.description || '');
+  if (!title || !description) {
+    try {
+      const html = fs.readFileSync(path.join(PUBLIC_DIR, page.file), 'utf8');
+      if (!title) {
+        const m = /<title>([^<]*)<\/title>/.exec(html);
+        title = m ? decodeBasic(m[1]).replaceAll('{tienda}', name) : name;
+      }
+      if (!description) {
+        const m = /<meta name="description" content="([^"]*)">/.exec(html);
+        description = m ? decodeBasic(m[1]) : '';
+      }
+    } catch { /* archivo ausente */ }
+  }
+  return { title, description, canonicalPath: seo.path || page.key, image: shareImage(cfg), noindex: !!seo.noindex };
+}
+function defaultSeoForProduct(p, cfg) {
+  const name = (cfg && cfg.storeName) || 'eSIMGO.MX';
+  return {
+    title: `${p.name} | ${name}`,
+    description: productMetaDescription(p),
+    canonicalPath: '/producto.html?id=' + p.id,
+    image: p.image ? absoluteUrl(p.image) : shareImage(cfg),
+    noindex: false,
+  };
+}
+function seoAdminPayload() {
+  const cfg = storeConfig();
+  const state = seoState();
+  const robotsPreview = seoAdmin.robotsTxt(siteOrigin(), state.global.robotsExtra);
+  const pages = seoAdmin.PAGE_CATALOG.map((page) => {
+    const defaults = defaultSeoForPage(page, cfg);
+    const override = state.pages[page.key] || seoAdmin.emptyOverride();
+    const resolved = seoAdmin.resolveSeo({
+      pageKey: page.key, title: defaults.title, description: defaults.description, canonicalPath: defaults.canonicalPath,
+      image: defaults.image, noindex: defaults.noindex, storeName: cfg.storeName, global: state.global, override, absoluteUrl,
+    });
+    return {
+      key: page.key, label: page.label, indexable: page.indexable, defaults, override, resolved,
+      audit: seoAdmin.auditEntry({
+        key: page.key, label: page.label, kind: 'page', title: resolved.title, description: resolved.description,
+        noindex: resolved.noindex, indexable: page.indexable,
+      }),
+    };
+  });
+  const products = listProducts({}, true).map((p) => {
+    const defaults = defaultSeoForProduct(p, cfg);
+    const override = state.products[String(p.id)] || seoAdmin.emptyOverride();
+    const resolved = seoAdmin.resolveSeo({
+      pageKey: defaults.canonicalPath, title: defaults.title, description: defaults.description, canonicalPath: defaults.canonicalPath,
+      image: defaults.image, noindex: false, storeName: cfg.storeName, global: state.global, override, absoluteUrl,
+    });
+    return {
+      id: p.id, key: defaults.canonicalPath, label: p.name, active: p.active, indexable: !!p.active, defaults, override, resolved,
+      audit: seoAdmin.auditEntry({
+        key: defaults.canonicalPath, label: p.name, kind: 'product', title: resolved.title, description: resolved.description,
+        noindex: resolved.noindex || !p.active, indexable: !!p.active,
+      }),
+    };
+  });
+  const auditItems = [...pages.map((p) => p.audit), ...products.filter((p) => p.active).map((p) => p.audit)];
+  return {
+    global: state.global,
+    robotsPreview,
+    robotsUrl: '/robots.txt',
+    sitemapUrl: '/sitemap.xml',
+    adminBlocked: seoAdmin.adminBlocked(robotsPreview),
+    titleRec: seoAdmin.TITLE_REC,
+    descRec: seoAdmin.DESC_REC,
+    siteOrigin: siteOrigin(),
+    pages,
+    products,
+    audit: {
+      adminBlocked: seoAdmin.adminBlocked(robotsPreview),
+      issues: auditItems.filter((a) => a.indexable && !a.noindex && !a.ok),
+      noindex: auditItems.filter((a) => a.noindex),
+      okCount: auditItems.filter((a) => a.indexable && !a.noindex && a.ok).length,
+      totalIndexable: auditItems.filter((a) => a.indexable && !a.noindex).length,
+    },
+  };
+}
+function buildHead({ title, description, canonical, image, name, jsonLd, nonce, ogType, ogTitle, ogDescription }) {
   const lines = [
     '<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">',
     '<link rel="icon" href="/img/favicon.svg" type="image/svg+xml">',
@@ -2039,13 +2180,13 @@ function buildHead({ title, description, canonical, image, name, jsonLd, nonce, 
   lines.push(`<meta property="og:type" content="${ogType || 'website'}">`);
   lines.push('<meta property="og:locale" content="es_MX">');
   lines.push(`<meta property="og:site_name" content="${escHtml(name)}">`);
-  lines.push(`<meta property="og:title" content="${escHtml(title)}">`);
-  if (description) lines.push(`<meta property="og:description" content="${escHtml(description)}">`);
+  lines.push(`<meta property="og:title" content="${escHtml(ogTitle || title)}">`);
+  if (ogDescription || description) lines.push(`<meta property="og:description" content="${escHtml(ogDescription || description)}">`);
   if (canonical) lines.push(`<meta property="og:url" content="${escHtml(canonical)}">`);
   if (image) lines.push(`<meta property="og:image" content="${escHtml(image)}">`);
   lines.push('<meta name="twitter:card" content="summary_large_image">');
-  lines.push(`<meta name="twitter:title" content="${escHtml(title)}">`);
-  if (description) lines.push(`<meta name="twitter:description" content="${escHtml(description)}">`);
+  lines.push(`<meta name="twitter:title" content="${escHtml(ogTitle || title)}">`);
+  if (ogDescription || description) lines.push(`<meta name="twitter:description" content="${escHtml(ogDescription || description)}">`);
   if (image) lines.push(`<meta name="twitter:image" content="${escHtml(image)}">`);
   if (jsonLd) {
     const json = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
@@ -2122,12 +2263,31 @@ function renderPublicHtml(file, opts = {}) {
     const m = /<meta name="description" content="([^"]*)">/.exec(html);
     description = m ? decodeBasic(m[1]) : '';
   }
+  const skipCanonical = opts.skipCanonical || seo.skipCanonical;
+  const pageKey = seoAdmin.pageKeyFromRender(file, opts);
+  const state = seoState();
+  const override = opts.product
+    ? (state.products[String(opts.product.id)] || seoAdmin.emptyOverride())
+    : (state.pages[pageKey] || seoAdmin.emptyOverride());
+  const resolved = seoAdmin.resolveSeo({
+    pageKey, title, description, canonicalPath: skipCanonical ? '' : canonicalPath, image,
+    noindex: !!(opts.noindex || seo.noindex), storeName: name, global: state.global, override, absoluteUrl,
+  });
+  title = resolved.title;
+  description = resolved.description;
+  image = resolved.image || image;
+  if (opts.product && jsonLd && jsonLd['@graph'] && override.description) {
+    const prod = jsonLd['@graph'].find((x) => x && x['@type'] === 'Product');
+    if (prod) prod.description = String(override.description).slice(0, 5000);
+  }
   html = setTitle(html, title);
   if (description) html = setMeta(html, 'description', description);
-  if (opts.noindex || seo.noindex) html = setMeta(html, 'robots', 'noindex');
-  const skipCanonical = opts.skipCanonical || seo.skipCanonical;
-  const canonical = skipCanonical ? '' : absoluteUrl(canonicalPath);
-  const head = buildHead({ title, description, canonical, image, name, jsonLd, nonce: opts.nonce, ogType });
+  if (resolved.noindex) html = setMeta(html, 'robots', resolved.robots || 'noindex');
+  const canonical = skipCanonical ? '' : resolved.canonical;
+  const head = buildHead({
+    title, description, canonical, image, name, jsonLd, nonce: opts.nonce, ogType,
+    ogTitle: resolved.ogTitle, ogDescription: resolved.ogDescription,
+  });
   html = html.replace('</head>', () => head + '\n</head>');
   html = injectGtm(html, opts.nonce);
   html = injectTiktok(html, opts.nonce);
@@ -2237,10 +2397,7 @@ function injectAppLinks(html, file) {
 }
 function renderLanding(slug, nonce) {
   const cfg = storeConfig();
-  const landing = buildLanding(slug, {
-    products: listProducts({}), storeName: cfg.storeName || 'eSIMGO.MX', shippingNote: 'el costo de envío se indica en el checkout',
-    escHtml, decodeBasic, absoluteUrl, productCardHtml, productJsonLd,
-  });
+  const landing = buildLanding(slug, landingContext(cfg));
   if (!landing) return null;
   return renderPublicHtml('guias/index.html', { nonce, landing });
 }
@@ -2295,8 +2452,16 @@ function sitemapXml(base) {
     ['/guias/celulares-compatibles-esim-mexico.html', 'guias/celulares-compatibles-esim-mexico.html'],
     ['/guias/chip-registrado-y-vinculado.html', 'guias/chip-registrado-y-vinculado.html'],
   ];
-  const urls = pages.map(([loc, file]) => ({ loc: base + loc, lastmod: file ? fileLastmod(file) : LANDING_LASTMOD }));
+  const state = seoState();
+  const urls = [];
+  for (const [loc, file] of pages) {
+    const ov = state.pages[loc];
+    if (ov && ov.noindex) continue;
+    urls.push({ loc: base + loc, lastmod: file ? fileLastmod(file) : LANDING_LASTMOD });
+  }
   for (const row of db.prepare('SELECT id, created_at, updated_at FROM products WHERE active = 1 AND deleted = 0 ORDER BY id').all()) {
+    const ov = state.products[String(row.id)];
+    if (ov && ov.noindex) continue;
     urls.push({ loc: base + '/producto.html?id=' + row.id, lastmod: ymd(row.updated_at || row.created_at) });
   }
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
@@ -2318,7 +2483,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=u
 function sendHtml(req, res, status, html) {
   const body = Buffer.from(html, 'utf8');
   const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': body.length, 'Cache-Control': status === 200 ? 'no-cache' : 'no-store' };
-  if (status === 404) headers['X-Robots-Tag'] = 'noindex';
+  if (status === 404) headers['X-Robots-Tag'] = (req && /^\/admin(\/|$)/.test(String(req.url || '').split('?')[0])) ? 'noindex, nofollow' : 'noindex';
+  const robots = typeof res.getHeader === 'function' ? res.getHeader('X-Robots-Tag') : '';
+  if (robots && !headers['X-Robots-Tag']) headers['X-Robots-Tag'] = robots;
   res.writeHead(status, headers);
   res.end(req.method === 'HEAD' ? undefined : body);
   if (status === 200 && req && req.method === 'GET') scheduleVisitAlert(req);
@@ -2348,8 +2515,10 @@ function serveFile(req, res, root, urlPath) {
     const ext = path.extname(full).toLowerCase();
     const base = path.basename(full);
     const icon = ext === '.ico' || /^(favicon\.svg|apple-touch-icon\.png|icon-192\.png|icon-512\.png|icon-maskable-512\.png)$/.test(base);
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': st.size,
-      'Cache-Control': ext === '.html' ? 'no-cache' : (icon ? 'public, max-age=86400' : 'public, max-age=300') });
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': st.size,
+      'Cache-Control': ext === '.html' ? 'no-cache' : (icon ? 'public, max-age=86400' : 'public, max-age=300') };
+    if (root === ADMIN_DIR) headers['X-Robots-Tag'] = 'noindex, nofollow';
+    res.writeHead(200, headers);
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(full).pipe(res);
   });
@@ -2379,6 +2548,9 @@ async function handle(req, res) {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch { return json(res, 400, { error: 'URL inválida' }); }
   const p = url.pathname;
+  if (p === '/admin' || p.startsWith('/admin/') || p === '/api/admin' || p.startsWith('/api/admin/')) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  }
   const host = String(req.headers.host || '');
   if (!lastBase && /^[A-Za-z0-9.:-]+$/.test(host) && !/^(localhost|127\.|0\.0\.0\.0)/.test(host)) lastBase = (isHttps(req) ? 'https://' : 'http://') + host;
   if (p === '/health') return json(res, 200, { ok: true, status: 'ok', uptime: Math.round(process.uptime()), time: nowIso() });
@@ -2402,7 +2574,7 @@ async function handle(req, res) {
     let body, type;
     if (p === '/robots.txt') {
       type = 'text/plain; charset=utf-8';
-      body = 'User-agent: *\nDisallow: /admin/\nDisallow: /api/\nDisallow: /carrito.html\nDisallow: /checkout.html\nDisallow: /gracias.html\nDisallow: /estado.html\n\nUser-agent: OAI-SearchBot\nAllow: /\nDisallow: /admin/\nDisallow: /api/\nDisallow: /carrito.html\nDisallow: /checkout.html\nDisallow: /gracias.html\nDisallow: /estado.html\n\nUser-agent: GPTBot\nAllow: /\nDisallow: /admin/\nDisallow: /api/\nDisallow: /carrito.html\nDisallow: /checkout.html\nDisallow: /gracias.html\nDisallow: /estado.html\n\nSitemap: ' + base + '/sitemap.xml\n';
+      body = seoAdmin.robotsTxt(base, seoAdmin.loadGlobal(setting).robotsExtra);
     } else {
       type = 'application/xml; charset=utf-8';
       body = sitemapXml(base);
@@ -2410,7 +2582,7 @@ async function handle(req, res) {
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=3600' });
     return res.end(req.method === 'HEAD' ? undefined : body);
   }
-  if (p === '/admin') { res.writeHead(301, { Location: '/admin/' }); return res.end(); }
+  if (p === '/admin') { res.writeHead(301, { Location: '/admin/', 'X-Robots-Tag': 'noindex, nofollow' }); return res.end(); }
   if (p.startsWith('/admin/')) return serveFile(req, res, ADMIN_DIR, p.slice(6));
   if (p === '/index.html') {
     res.writeHead(301, { Location: '/' + url.search, 'Cache-Control': 'public, max-age=86400' });
