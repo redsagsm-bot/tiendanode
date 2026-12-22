@@ -471,6 +471,19 @@ async function main() {
   ok(/<title>Aviso de privacidad \| eSIMGO\.MX<\/title>/.test(r.text) && /HEJM800306DK1/.test(r.text) && /Valles de Anáhuac/.test(r.text) && /27 de noviembre de 2026/.test(r.text) && !/Plantilla sin valor legal/.test(r.text) && !/\[COMPLETA:/.test(r.text) && /href="\/guias">Guías<\/a>/.test(r.text), 'Aviso de privacidad publicado con datos del responsable');
   r = await pub.get('/terminos.html');
   ok(/<title>Términos y condiciones \| eSIMGO\.MX<\/title>/.test(r.text) && /HEJM800306DK1/.test(r.text) && /Valles de Anáhuac/.test(r.text) && /tribunales competentes de Tamaulipas/.test(r.text) && !/Plantilla sin valor legal/.test(r.text) && !/\[COMPLETA:/.test(r.text), 'Términos publicados con datos del vendedor');
+  r = await pub.get('/robots.txt');
+  ok(r.status === 200 && /Disallow: \/admin\s*$/m.test(r.text) && /Disallow: \/admin\/\s*$/m.test(r.text), 'robots.txt bloquea /admin y /admin/', r.text);
+  r = await pub.get('/admin/');
+  ok(r.status === 200 && /<meta name="robots" content="noindex, nofollow">/.test(r.text) && /noindex,\s*nofollow/.test(r.headers.get('x-robots-tag') || ''), '/admin/ envía noindex en HTML y X-Robots-Tag', { tag: r.headers.get('x-robots-tag') });
+  r = await fetch(A.base + '/admin', { redirect: 'manual' });
+  ok(r.status === 301 && /noindex,\s*nofollow/.test(r.headers.get('x-robots-tag') || ''), '/admin redirige con X-Robots-Tag noindex, nofollow', r.headers.get('x-robots-tag'));
+  r = await pub.get('/admin/admin.js');
+  ok(r.status === 200 && /noindex,\s*nofollow/.test(r.headers.get('x-robots-tag') || ''), '/admin/admin.js envía X-Robots-Tag noindex, nofollow');
+  r = await pub.get('/api/admin/me');
+  ok(r.status === 401 && /noindex,\s*nofollow/.test(r.headers.get('x-robots-tag') || ''), 'API admin sin sesión envía X-Robots-Tag noindex, nofollow', { status: r.status, tag: r.headers.get('x-robots-tag') });
+  r = await pub.get('/');
+  ok((r.text.match(/<title>/g) || []).length === 1 && (r.text.match(/rel="canonical"/g) || []).length === 1 && (r.text.match(/property="og:title"/g) || []).length === 1 && (r.text.match(/application\/ld\+json/g) || []).length === 1, 'Inicio: title, canonical, Open Graph y JSON-LD sin duplicar');
+  ok(/"@type":\["Store","Organization"\]/.test(r.text) && /"@type":"WebSite"/.test(r.text), 'Inicio: JSON-LD Organization y WebSite');
 
   section('Catálogo y filtros');
   r = await pub.get('/api/productos');
@@ -498,6 +511,47 @@ async function main() {
   r = await adm.login('dueno', ADMIN_PW);
   ok(r.status === 200 && r.json.csrf && !r.json.mustChange, 'Login correcto');
   ok(/HttpOnly/i.test(r.setCookie) && /SameSite=Lax/i.test(r.setCookie) && /Path=\//.test(r.setCookie), 'Cookie httpOnly + SameSite=Lax');
+  ok(/noindex,\s*nofollow/.test(r.headers.get('x-robots-tag') || ''), 'Login admin envía X-Robots-Tag noindex, nofollow');
+
+  section('SEO administrable desde /admin');
+  r = await pub.get('/api/admin/seo');
+  ok(r.status === 401, 'GET /api/admin/seo sin sesión → 401');
+  r = await adm.get('/api/admin/seo');
+  ok(r.status === 200 && r.json.adminBlocked === true && Array.isArray(r.json.pages) && r.json.pages.some((p) => p.key === '/') && Array.isArray(r.json.products) && r.json.products.length >= 8, 'GET /api/admin/seo entrega páginas, productos y bloqueo de /admin', r.json && { pages: r.json.pages && r.json.pages.length, products: r.json.products && r.json.products.length });
+  r = await adm.put('/api/admin/seo', { global: { titleSuffix: '', defaultDescription: '', defaultOgImage: 'https://www.esimgo.mx/img/favicon.svg', robotsExtra: 'Disallow: /privado-seo' } });
+  ok(r.status === 200 && /Disallow: \/privado-seo/.test(r.json.robotsPreview) && /Disallow: \/admin\s*$/m.test(r.json.robotsPreview), 'Guardar ajustes SEO globales y reglas extra de robots.txt');
+  r = await pub.get('/robots.txt');
+  ok(/Disallow: \/privado-seo/.test(r.text) && /Disallow: \/admin\s*$/m.test(r.text) && /Sitemap: https:\/\/www\.esimgo\.mx\/sitemap\.xml/.test(r.text), 'robots.txt publica las reglas extra y conserva el bloqueo de /admin');
+  r = await adm.put('/api/admin/seo/pagina', { key: '/', title: 'Tienda eSIM México SEO prueba', description: 'Descripción personalizada de la página de inicio para la prueba SEO de eSIMGO.', ogTitle: 'Inicio OG prueba', ogDescription: 'Open Graph de inicio para la prueba.', canonical: '/', noindex: false });
+  ok(r.status === 200, 'Guardar SEO de la página de inicio');
+  r = await pub.get('/');
+  ok(/<title>Tienda eSIM México SEO prueba<\/title>/.test(r.text) && /<meta name="description" content="Descripción personalizada de la página de inicio para la prueba SEO de eSIMGO\.">/.test(r.text), 'Inicio renderiza título y descripción personalizados', (r.text.match(/<title>[^<]*<\/title>/) || [])[0]);
+  ok(/property="og:title" content="Inicio OG prueba"/.test(r.text) && /property="og:description" content="Open Graph de inicio para la prueba\."/.test(r.text) && /rel="canonical" href="https:\/\/www\.esimgo\.mx\/"/.test(r.text), 'Inicio renderiza Open Graph y canonical personalizados');
+  ok((r.text.match(/<title>/g) || []).length === 1 && (r.text.match(/name="description"/g) || []).length === 1 && (r.text.match(/application\/ld\+json/g) || []).length === 1, 'Inicio personalizado no duplica title, description ni JSON-LD');
+  ok(/"@type":"WebSite"/.test(r.text) && /"@type":\["Store","Organization"\]/.test(r.text), 'Inicio conserva JSON-LD Organization/WebSite tras el override');
+  r = await adm.put('/api/admin/seo/pagina', { key: '/esim-telcel', title: 'eSIM Telcel SEO prueba | eSIMGO.MX', description: 'Página Telcel con SEO personalizado para comprobar el editor del panel.', noindex: true });
+  ok(r.status === 200, 'Guardar SEO noindex de /esim-telcel');
+  r = await pub.get('/esim-telcel');
+  ok(/<title>eSIM Telcel SEO prueba \| eSIMGO\.MX<\/title>/.test(r.text) && /<meta name="robots" content="noindex, nofollow">/.test(r.text), '/esim-telcel aplica título y noindex');
+  r = await pub.get('/sitemap.xml');
+  ok(!/\/esim-telcel</.test(r.text) && /\/esim-bait</.test(r.text) && !/\/admin/.test(r.text), 'sitemap.xml excluye páginas noindex y /admin');
+  r = await adm.put('/api/admin/seo/producto', { id: 1, title: 'eSIM Telcel 5 GB SEO producto', description: 'Descripción SEO personalizada del producto 1 para la prueba del panel.', ogImage: '/img/favicon.svg', noindex: true });
+  ok(r.status === 200, 'Guardar SEO del producto 1');
+  r = await pub.get('/producto.html?id=1');
+  ok(/<title>eSIM Telcel 5 GB SEO producto<\/title>/.test(r.text) && /<meta name="description" content="Descripción SEO personalizada del producto 1 para la prueba del panel\.">/.test(r.text) && /noindex, nofollow/.test(r.text), 'Producto renderiza SEO personalizado y noindex');
+  ok(/"@type":"Product"/.test(r.text) && /"priceCurrency":"MXN"/.test(r.text) && /schema\.org\/InStock/.test(r.text) && /Descripción SEO personalizada del producto 1/.test(r.text), 'Producto conserva JSON-LD Product con MXN y disponibilidad');
+  ok(/property="og:image" content="https:\/\/www\.esimgo\.mx\/img\/favicon\.svg"/.test(r.text), 'Producto usa la imagen Open Graph personalizada');
+  r = await pub.get('/sitemap.xml');
+  ok(!/producto\.html\?id=1/.test(r.text) && /producto\.html\?id=2/.test(r.text), 'sitemap.xml excluye el producto marcado noindex');
+  r = await adm.put('/api/admin/seo', { global: { robotsExtra: 'Allow: /admin' } });
+  ok(r.status === 400, 'No se permite abrir /admin en robots.txt');
+  // Restaurar valores para no alterar el resto de las pruebas
+  await adm.put('/api/admin/seo/pagina', { key: '/', title: '', description: '', canonical: '', ogTitle: '', ogDescription: '', ogImage: '', noindex: false });
+  await adm.put('/api/admin/seo/pagina', { key: '/esim-telcel', title: '', description: '', canonical: '', ogTitle: '', ogDescription: '', ogImage: '', noindex: false });
+  await adm.put('/api/admin/seo/producto', { id: 1, title: '', description: '', canonical: '', ogTitle: '', ogDescription: '', ogImage: '', noindex: false });
+  await adm.put('/api/admin/seo', { global: { titleSuffix: '', defaultDescription: '', defaultOgImage: '', robotsExtra: '' } });
+  r = await pub.get('/');
+  ok(/<title>eSIM y chips para México \| Telcel, AT&amp;T, Bait y más \| eSIMGO\.MX<\/title>/.test(r.text), 'Al limpiar el SEO personalizado vuelve el título original del inicio');
   const sid = adm.cookie;
   r = await adm.post('/api/admin/productos', { name: 'X' }, { noCsrf: true });
   ok(r.status === 403, 'POST admin sin token CSRF → 403');
@@ -1337,7 +1391,7 @@ async function browserTests(A) {
     ok(await waitFor('!!document.getElementById("login-user")'), 'Navegador: login del panel');
     await evalJs(`(()=>{document.getElementById("login-user").value="dueno";document.getElementById("login-pass").value="NuevaClaveSegura123";document.querySelector("form button[type=submit]").click();return true})()`);
     ok(await waitFor('!!document.querySelector("canvas.chart")'), 'Navegador: dashboard con gráfica');
-    for (const tab of ['productos', 'inventario', 'pedidos', 'clientes', 'mensajes', 'ajustes']) {
+    for (const tab of ['productos', 'inventario', 'pedidos', 'clientes', 'mensajes', 'seo', 'ajustes']) {
       await evalJs(`document.querySelector('[data-tab="${tab}"]').click(); true`);
       ok(await waitFor(`!document.querySelector("#main .spinner") && document.querySelector("#main h1") && !document.querySelector("#main > .notice.err")`), 'Navegador: pestaña ' + tab);
     }

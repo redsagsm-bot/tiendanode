@@ -90,7 +90,7 @@
   }
 
   // ------------------------------------------------------------ Shell
-  const TABS = [['dashboard', 'Dashboard'], ['productos', 'Productos'], ['inventario', 'Inventario eSIM'], ['pedidos', 'Pedidos'], ['resenas', 'Reseñas'], ['clientes', 'Clientes'], ['mensajes', 'Mensajes'], ['ajustes', 'Ajustes']];
+  const TABS = [['dashboard', 'Dashboard'], ['productos', 'Productos'], ['inventario', 'Inventario eSIM'], ['pedidos', 'Pedidos'], ['resenas', 'Reseñas'], ['clientes', 'Clientes'], ['mensajes', 'Mensajes'], ['seo', 'SEO'], ['ajustes', 'Ajustes']];
   let main;
   function renderShell() {
     main = h('main', { class: 'container admin-main', id: 'main' });
@@ -365,6 +365,154 @@
       mensajes.map((x) => h('div', { class: 'panel', style: { marginBottom: '.7rem' } }, h('strong', { text: x.name }), ' · ', h('a', { href: 'mailto:' + x.email, text: x.email }), x.phone ? ' · ' + x.phone : '', h('span', { class: 'muted', text: ' · ' + date(x.created_at) }),
         h('p', { style: { whiteSpace: 'pre-wrap' }, text: x.message }),
         h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { if (confirm('¿Borrar mensaje?')) { await api('/api/admin/mensajes/' + x.id, 'DELETE'); go('mensajes'); } }, text: 'Borrar' }))));
+  };
+
+  // ------------------------------------------------------------ SEO
+  function seoCount(input, rec, max) {
+    const n = String(input.value || '').length;
+    const el = h('span', { class: 'seo-count' });
+    const paint = () => {
+      const len = String(input.value || '').length;
+      el.className = 'seo-count' + (len === 0 ? '' : len > max ? ' bad' : len > rec ? ' warn' : ' ok');
+      el.textContent = len + ' / ' + rec + ' recomendados (máx. ' + max + ')';
+    };
+    input.addEventListener('input', paint); paint();
+    return el;
+  }
+  function seoSerp(origin, path, titleEl, descEl) {
+    const box = h('div', { class: 'seo-serp', 'aria-live': 'polite' });
+    const paint = () => {
+      clear(box);
+      const url = (origin || 'https://www.esimgo.mx') + (path === '/' ? '/' : path);
+      box.append(
+        h('div', { class: 'seo-serp-url', text: url.replace(/^https?:\/\//, '') }),
+        h('div', { class: 'seo-serp-title', text: titleEl.value.trim() || 'Título de la página' }),
+        h('div', { class: 'seo-serp-desc', text: descEl.value.trim() || 'Así se verá la descripción en Google.' }));
+    };
+    titleEl.addEventListener('input', paint); descEl.addEventListener('input', paint); paint();
+    return box;
+  }
+  VIEWS.seo = async () => {
+    const data = await api('/api/admin/seo');
+    const m = msgBox();
+    let editing = null;
+    const wrap = h('div');
+    const f = {
+      titleSuffix: h('input', { value: data.global.titleSuffix || '', maxlength: 80, placeholder: '| ' + (data.pages[0] && data.pages[0].defaults.title.split('|').pop().trim() || 'eSIMGO.MX') }),
+      defaultDescription: h('textarea', { rows: 3, maxlength: 320, value: data.global.defaultDescription || '' }),
+      defaultOgImage: h('input', { value: data.global.defaultOgImage || '', maxlength: 300, placeholder: 'https://www.esimgo.mx/img/favicon.svg o /uploads/...' }),
+      robotsExtra: h('textarea', { rows: 5, maxlength: 4000, value: data.global.robotsExtra || '', placeholder: 'Disallow: /privado' }),
+    };
+    const robotsPrev = h('pre', { class: 'notes seo-robots', text: data.robotsPreview || '' });
+    f.robotsExtra.addEventListener('input', () => { /* la vista previa real se actualiza al guardar */ });
+
+    function statusBadge(audit) {
+      if (!audit) return h('span', { class: 'muted', text: '—' });
+      if (audit.noindex) return h('span', { class: 'seo-badge noindex', text: 'Noindex' });
+      if (audit.ok) return h('span', { class: 'seo-badge ok', text: 'Bien' });
+      return h('span', { class: 'seo-badge warn', text: audit.issues[0] || 'Revisar' });
+    }
+    function openEditor(item, kind) {
+      editing = { item, kind };
+      draw();
+    }
+    function editorPanel() {
+      if (!editing) return null;
+      const { item, kind } = editing;
+      const ov = item.override || {};
+      const resolved = item.resolved || {};
+      const title = h('input', { value: ov.title || '', maxlength: 120, placeholder: item.defaults.title });
+      const desc = h('textarea', { rows: 3, maxlength: 320, value: ov.description || '', placeholder: item.defaults.description });
+      const canonical = h('input', { value: ov.canonical || '', maxlength: 300, placeholder: item.defaults.canonicalPath });
+      const ogTitle = h('input', { value: ov.ogTitle || '', maxlength: 120, placeholder: resolved.ogTitle || item.defaults.title });
+      const ogDesc = h('textarea', { rows: 2, maxlength: 320, value: ov.ogDescription || '', placeholder: resolved.ogDescription || item.defaults.description });
+      const ogImage = h('input', { value: ov.ogImage || '', maxlength: 300, placeholder: item.defaults.image || '' });
+      const noindex = h('input', { type: 'checkbox', checked: !!ov.noindex });
+      const previewTitle = h('input', { value: ov.title || item.defaults.title, class: 'hidden' });
+      const previewDesc = h('textarea', { class: 'hidden', value: ov.description || item.defaults.description });
+      const syncPreview = () => { previewTitle.value = title.value.trim() || item.defaults.title; previewDesc.value = desc.value.trim() || item.defaults.description; previewTitle.dispatchEvent(new Event('input')); previewDesc.dispatchEvent(new Event('input')); };
+      title.addEventListener('input', syncPreview); desc.addEventListener('input', syncPreview);
+      const path = kind === 'product' ? item.key : item.key;
+      return h('div', { class: 'panel seo-editor' },
+        h('h2', { text: 'Editar SEO: ' + item.label }),
+        h('p', { class: 'muted', text: 'Deja un campo vacío para usar el valor automático de la tienda. El título recomendado ronda 60 caracteres y la descripción 155.' }),
+        h('p', { class: 'muted', text: 'Vista previa en Google' }),
+        seoSerp(data.siteOrigin, path, previewTitle, previewDesc),
+        field('Título SEO', title), seoCount(title, data.titleRec || 60, 70),
+        field('Meta descripción', desc), seoCount(desc, data.descRec || 155, 160),
+        field('URL canónica', canonical),
+        field('Título Open Graph', ogTitle),
+        field('Descripción Open Graph', ogDesc),
+        field('Imagen Open Graph (URL)', ogImage),
+        h('label', { class: 'inline' }, noindex, ' No indexar esta página (noindex)'),
+        h('div', { class: 'inline mt' },
+          h('button', { class: 'btn', type: 'button', onclick: async () => {
+            const body = { title: title.value, description: desc.value, canonical: canonical.value, ogTitle: ogTitle.value, ogDescription: ogDesc.value, ogImage: ogImage.value, noindex: noindex.checked };
+            try {
+              if (kind === 'product') await api('/api/admin/seo/producto', 'PUT', { id: item.id, ...body });
+              else await api('/api/admin/seo/pagina', 'PUT', { key: item.key, ...body });
+              toast('SEO guardado'); go('seo');
+            } catch (e) { show(m, e.message); }
+          }, text: 'Guardar SEO' }),
+          h('button', { class: 'btn secondary', type: 'button', onclick: () => { editing = null; draw(); }, text: 'Cancelar' }),
+          h('a', { class: 'btn secondary', href: kind === 'product' ? item.key : item.key, target: '_blank', rel: 'noopener', text: 'Ver página' })));
+    }
+    function seoTable(rows, kind) {
+      return h('div', { class: 'table-wrap' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Nombre', 'Título', 'Estado', ''].map((t) => h('th', { text: t })))),
+        h('tbody', {}, rows.map((p) => h('tr', {},
+          h('td', { text: p.label + (kind === 'product' && !p.active ? ' (oculto)' : '') }),
+          h('td', { text: p.resolved.title }),
+          h('td', {}, statusBadge(p.audit)),
+          h('td', {}, h('button', { class: 'btn sm secondary', type: 'button', onclick: () => openEditor(p, kind), text: 'Editar' })))))));
+    }
+    function draw() {
+      const issues = (data.audit && data.audit.issues) || [];
+      const issueList = issues.length
+        ? h('ul', { class: 'seo-issues' }, issues.slice(0, 12).map((it) => h('li', {}, h('button', { class: 'linkish', type: 'button', onclick: () => {
+          const page = data.pages.find((p) => p.key === it.key);
+          if (page) return openEditor(page, 'page');
+          const prod = data.products.find((p) => p.key === it.key);
+          if (prod) openEditor(prod, 'product');
+        }, text: it.label + ': ' + it.issues.join(', ') }))))
+        : h('p', { class: 'notice ok', text: 'Títulos y descripciones se ven bien.' });
+      const editor = editorPanel();
+      clear(wrap).append(
+        h('h1', { text: 'SEO' }),
+        h('p', { class: 'muted', text: 'Administra cómo se ve la tienda en Google y en redes sociales. Los cambios se publican al guardar.' }),
+        h('div', { class: 'panel' },
+          h('h2', { text: 'Revisión rápida' }),
+          h('div', { class: 'kpis' },
+            h('div', { class: 'kpi' }, h('span', { text: 'Páginas y productos en orden' }), h('b', { text: String((data.audit && data.audit.okCount) || 0) + ' / ' + String((data.audit && data.audit.totalIndexable) || 0) })),
+            h('div', { class: 'kpi' }, h('span', { text: 'Pendientes de mejorar' }), h('b', { text: String(issues.length) })),
+            h('div', { class: 'kpi' }, h('span', { text: '/admin bloqueado en buscadores' }), h('b', { text: data.adminBlocked ? 'Sí' : 'No' }))),
+          h('p', {}, h('a', { href: '/sitemap.xml', target: '_blank', rel: 'noopener', text: 'Ver sitemap.xml' }), ' · ', h('a', { href: '/robots.txt', target: '_blank', rel: 'noopener', text: 'Ver robots.txt' })),
+          issueList),
+        h('div', { class: 'panel mt' },
+          h('h2', { text: 'Ajustes globales' }),
+          field('Sufijo del título (opcional)', f.titleSuffix),
+          h('p', { class: 'muted', text: 'Si lo dejas vacío, se conserva el nombre de la tienda al final del título, como ahora.' }),
+          field('Meta descripción por defecto', f.defaultDescription), seoCount(f.defaultDescription, data.descRec || 155, 160),
+          h('p', { class: 'muted', text: 'Se usa solo si una página no tiene descripción propia.' }),
+          field('Imagen Open Graph por defecto (URL)', f.defaultOgImage),
+          field('Reglas extra de robots.txt', f.robotsExtra),
+          h('p', { class: 'muted', text: 'El panel /admin siempre queda bloqueado. Aquí puedes agregar otras rutas, una por línea.' }),
+          h('p', { class: 'muted', text: 'Vista previa de robots.txt' }), robotsPrev,
+          m, h('button', { class: 'btn mt', type: 'button', onclick: async () => {
+            try {
+              const saved = await api('/api/admin/seo', 'PUT', { global: { titleSuffix: f.titleSuffix.value, defaultDescription: f.defaultDescription.value, defaultOgImage: f.defaultOgImage.value, robotsExtra: f.robotsExtra.value } });
+              robotsPrev.textContent = saved.robotsPreview || '';
+              toast('Ajustes SEO guardados'); go('seo');
+            } catch (e) { show(m, e.message); }
+          }, text: 'Guardar ajustes SEO' })));
+      if (editor) wrap.append(editor);
+      wrap.append(
+        h('div', { class: 'panel mt' }, h('h2', { text: 'Páginas públicas' }), seoTable(data.pages, 'page')),
+        h('div', { class: 'panel mt' }, h('h2', { text: 'Productos' }), seoTable(data.products, 'product')));
+      if (editor) editor.scrollIntoView({ block: 'start' });
+    }
+    draw();
+    clear(main).append(wrap);
   };
 
   // ------------------------------------------------------------ Ajustes
