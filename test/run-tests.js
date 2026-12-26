@@ -457,6 +457,14 @@ async function main() {
     ok((head.match(/<meta name="msvalidate\.01" content="2156F3BFABBC8A368CC8BF9646D4A2C3">/g) || []).length === 1, 'meta msvalidate.01 (Bing) una vez en el head de ' + page, { status: rr.status });
   }
   { const adm = await pub.get('/admin/'); ok(!/msvalidate/.test(adm.text), 'el panel de administración no incluye la etiqueta de Bing'); }
+  // ChatGPT: etiqueta de verificación del perfil de negocio en el <head> del inicio
+  {
+    const tag = '<meta name="business-profile-verification" content="Jz3aA1X_aVVz0wcfYl1YxkPryA7EjL05p0K4GHbJdMo">';
+    const home = await pub.get('/');
+    const head = (home.text.split('</head>')[0] || '');
+    ok(home.status === 200 && (head.match(/<meta name="business-profile-verification" content="Jz3aA1X_aVVz0wcfYl1YxkPryA7EjL05p0K4GHbJdMo">/g) || []).length === 1, 'meta business-profile-verification una vez en el head del inicio', { status: home.status });
+    ok(head.includes(tag), 'el head del inicio incluye la etiqueta exacta de verificación de ChatGPT');
+  }
   r = await pub.get('/guias/');
   ok(r.status === 301 && r.headers.get('location') === '/guias', '/guias/ redirige 301 a /guias', r.headers.get('location'));
   r = await pub.get('/guias/index.html');
