@@ -581,8 +581,8 @@
             try { await api('/api/admin/ajustes', 'PUT', body); toast('Ajustes guardados'); go('ajustes'); } catch (e) { show(m, e.message); }
           }, text: 'Guardar ajustes' })),
         h('div', {},
-          h('div', { class: 'panel' }, h('h2', { text: 'Correo (SMTP)' }),
-            h('p', { class: s.smtp.configured ? 'notice ok' : 'notice', text: s.smtp.configured ? `Configurado: ${s.smtp.host} (remitente ${s.smtp.from})` : 'No configurado (opcional). Define SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS y SMTP_FROM en las variables de entorno.' }),
+          h('div', { class: 'panel' }, h('h2', { text: 'Correo' }),
+            h('p', { class: s.smtp.configured ? 'notice ok' : 'notice', text: s.smtp.configured ? (s.smtp.transport === 'resend' ? `Configurado: Resend HTTPS (remitente ${s.smtp.from})` : `Configurado: ${s.smtp.host} (remitente ${s.smtp.from})`) : 'No configurado (opcional). Define RESEND_API_KEY y RESEND_FROM (o SMTP_FROM), o SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS y SMTP_FROM en las variables de entorno.' }),
             h('div', { class: 'inline' }, testTo, h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { await api('/api/admin/smtp-test', 'POST', { to: testTo.value.trim() }); show(tm, 'Correo de prueba enviado', 'ok'); } catch (e) { show(tm, e.message); } }, text: 'Enviar prueba' })), tm),
           h('div', { class: 'panel mt' }, h('h2', { text: 'Correo al cliente (pedido)' }),
             h('p', { class: 'muted', text: 'Puedes usar {nombre}, {tienda} y {pedido}. Entre el texto inicial y las instrucciones el correo incluye siempre el pedido, los códigos y el enlace. Pulsa "Guardar ajustes" para aplicar.' }),

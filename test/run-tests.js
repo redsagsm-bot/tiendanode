@@ -1193,6 +1193,166 @@ async function main() {
   await sleep(250);
   ok(mockHits.telegram.length === nOff, 'TELEGRAM_VISITAS=0 no envía avisos de visita');
 
+  section('Correo: Resend HTTPS y respaldo SMTP');
+  const FAKE_RESEND_KEY = 're_test_clave_falsa_no_enviar';
+  const resendHits = [];
+  const resendSrv = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      let json = null; try { json = JSON.parse(body); } catch { /* */ }
+      resendHits.push({ method: req.method, url: req.url, auth: req.headers.authorization || '', json });
+      if (req.method === 'POST' && req.url === '/emails') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ id: 'email_mock_' + resendHits.length }));
+        return;
+      }
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ message: 'ruta mock desconocida' }));
+    });
+  });
+  await new Promise((resolve, reject) => { resendSrv.listen(0, '127.0.0.1', resolve); resendSrv.on('error', reject); });
+  servers.push(resendSrv);
+  const resendBase = 'http://127.0.0.1:' + resendSrv.address().port;
+
+  const smtpInbox = [];
+  const smtpSrv = net.createServer((sock) => {
+    sock.setEncoding('utf8');
+    let buf = '', dataMode = false, data = '';
+    sock.write('220 mock.smtp ESMTP\r\n');
+    sock.on('data', (chunk) => {
+      buf += chunk;
+      if (dataMode) {
+        data += buf; buf = '';
+        const end = data.indexOf('\r\n.\r\n');
+        if (end >= 0) { smtpInbox.push(data.slice(0, end)); dataMode = false; data = ''; sock.write('250 OK\r\n'); }
+        return;
+      }
+      let idx;
+      while ((idx = buf.indexOf('\r\n')) >= 0) {
+        const line = buf.slice(0, idx); buf = buf.slice(idx + 2);
+        const u = line.toUpperCase();
+        if (u.startsWith('EHLO') || u.startsWith('HELO')) sock.write('250 mock.smtp\r\n');
+        else if (u === 'DATA') { dataMode = true; sock.write('354 End data\r\n'); }
+        else if (u === 'QUIT') { sock.write('221 Bye\r\n'); sock.end(); }
+        else sock.write('250 OK\r\n');
+      }
+    });
+  });
+  await new Promise((resolve, reject) => { smtpSrv.listen(0, '127.0.0.1', resolve); smtpSrv.on('error', reject); });
+  servers.push(smtpSrv);
+  const smtpPort = smtpSrv.address().port;
+
+  async function waitHits(arr, n, ms = 2000) {
+    const t0 = Date.now();
+    while (arr.length < n && Date.now() - t0 < ms) await sleep(40);
+    return arr.length >= n;
+  }
+
+  const prevEnv = { NODE_ENV: process.env.NODE_ENV, RESEND_API_URL: process.env.RESEND_API_URL };
+  process.env.NODE_ENV = 'test';
+  process.env.RESEND_API_URL = resendBase;
+  const { sendMail: sendResend } = require('../lib/resend');
+  const qrPng = PNG;
+  await sendResend({ apiKey: FAKE_RESEND_KEY, from: 'Tienda <ventas@esimgo.mx>' }, {
+    to: 'cliente@ejemplo.com', subject: 'Pedido QR', text: 'Código: ABC',
+    html: '<p>QR <img src="cid:qr-esim"/></p>',
+    attachments: [{ filename: 'qr-esim.png', content: qrPng, contentId: 'qr-esim', contentType: 'image/png' }],
+  });
+  const unitHit = resendHits[resendHits.length - 1];
+  ok(unitHit && unitHit.method === 'POST' && unitHit.url === '/emails', 'Resend: POST /emails al mock HTTP');
+  ok(unitHit && unitHit.auth === 'Bearer ' + FAKE_RESEND_KEY, 'Resend: Authorization Bearer');
+  ok(unitHit && unitHit.json && unitHit.json.from === 'Tienda <ventas@esimgo.mx>' && unitHit.json.to[0] === 'cliente@ejemplo.com' && unitHit.json.subject === 'Pedido QR' && unitHit.json.text === 'Código: ABC', 'Resend: from, to, subject y text');
+  ok(unitHit && unitHit.json.html && /cid:qr-esim/.test(unitHit.json.html), 'Resend: HTML con imagen inline cid');
+  ok(unitHit && unitHit.json.attachments && unitHit.json.attachments[0].filename === 'qr-esim.png' && unitHit.json.attachments[0].content_id === 'qr-esim' && unitHit.json.attachments[0].content === qrPng.toString('base64'), 'Resend: adjunto QR en base64 con content_id');
+  let threw = false;
+  try { await sendResend({ apiKey: FAKE_RESEND_KEY, from: '' }, { to: 'a@b.c', subject: 'x', text: 'y' }); } catch (e) { threw = /RESEND_FROM o SMTP_FROM/.test(e.message); }
+  ok(threw, 'Resend: sin remitente → error claro');
+  if (prevEnv.NODE_ENV === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = prevEnv.NODE_ENV;
+  if (prevEnv.RESEND_API_URL === undefined) delete process.env.RESEND_API_URL; else process.env.RESEND_API_URL = prevEnv.RESEND_API_URL;
+
+  const R = await startServer({
+    NODE_ENV: 'test', PAYPAL_MOCK: '1', CONEKTA_MOCK: '1', ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW,
+    RESEND_API_KEY: FAKE_RESEND_KEY, RESEND_API_URL: resendBase, SMTP_FROM: 'ventas@esimgo.mx',
+    SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtpPort), PUBLIC_URL: 'https://www.esimgo.mx',
+  }, 'R');
+  ok(/Correo: Resend HTTPS/.test(R.log()) && /ventas@esimgo.mx/.test(R.log()), 'Arranque: log indica transporte Resend HTTPS');
+  ok(!R.log().includes(FAKE_RESEND_KEY), 'Arranque: el log no imprime RESEND_API_KEY');
+  const rpub = client(R.base);
+  const radm = client(R.base);
+  r = await radm.login('dueno', ADMIN_PW);
+  ok(r.status === 200, 'Login admin en servidor Resend');
+  r = await radm.get('/api/admin/ajustes');
+  ok(r.status === 200 && r.json.smtp.configured && r.json.smtp.transport === 'resend' && r.json.smtp.from === 'ventas@esimgo.mx' && !r.text.includes(FAKE_RESEND_KEY), 'Ajustes: correo configurado por Resend, sin filtrar la API key');
+  const beforeTest = resendHits.length;
+  r = await radm.post('/api/admin/smtp-test', { to: 'prueba@ejemplo.com' });
+  ok(r.status === 200 && r.json.ok, 'Prueba de correo por Resend');
+  ok(await waitHits(resendHits, beforeTest + 1) && resendHits[resendHits.length - 1].json.to[0] === 'prueba@ejemplo.com' && /prueba de correo/.test(resendHits[resendHits.length - 1].json.subject), 'Prueba de correo llega al mock Resend');
+  ok(smtpInbox.length === 0, 'Con RESEND_API_KEY no se usa SMTP aunque SMTP_HOST esté definido');
+
+  r = await radm.post('/api/admin/productos', { name: 'eSIM Resend', carrier: 'Telcel', type: 'esim', price: '99', dataAmount: '1 GB', validityDays: 7, active: true });
+  const rid = r.json.producto.id;
+  await radm.post('/api/admin/inventario', { product_id: rid, code: 'RESEND-CODE-0001', lpa: 'LPA:1$smdp.ejemplo$RRR', qr: { filename: 'qr.png', data: PNG.toString('base64') } });
+  r = await rpub.post('/api/pedidos', { items: [{ id: rid, qty: 1 }], customer: { ...CUSTOMER, email: 'resend-pedido@ejemplo.com' }, payment: 'paypal' });
+  ok(r.status === 200, 'Pedido PayPal en servidor Resend');
+  const rOrd = r.json;
+  await rpub.post('/api/paypal/crear', { number: rOrd.number, token: rOrd.token });
+  const beforeDel = resendHits.length;
+  r = await rpub.post('/api/paypal/capturar', { number: rOrd.number, token: rOrd.token });
+  ok(r.status === 200 && r.json.ok, 'Captura PayPal dispara entrega');
+  ok(await waitHits(resendHits, beforeDel + 1), 'Correo de entrega enviado por Resend');
+  const delMail = resendHits[resendHits.length - 1].json;
+  ok(delMail && delMail.to[0] === 'resend-pedido@ejemplo.com' && /RESEND-CODE-0001/.test(delMail.text) && /estado\.html/.test(delMail.text) && delMail.from === 'ventas@esimgo.mx', 'Entrega: destinatario, código eSIM, enlace del QR y remitente SMTP_FROM', delMail);
+
+  r = await rpub.post('/api/cuenta/registro', { name: 'Reset', email: 'reset-resend@ejemplo.com', phone: '5512345678', password: 'ClaveCliente1' });
+  ok(r.status === 200, 'Registro de cliente para restablecer contraseña');
+  const beforeReset = resendHits.length;
+  r = await rpub.post('/api/cuenta/recuperar', { email: 'reset-resend@ejemplo.com' });
+  ok(r.status === 200, 'Solicitud de restablecer contraseña');
+  ok(await waitHits(resendHits, beforeReset + 1), 'Correo de restablecer contraseña por Resend');
+  const resetMail = resendHits[resendHits.length - 1].json;
+  ok(resetMail && resetMail.to[0] === 'reset-resend@ejemplo.com' && /restablecer\.html\?reset=/.test(resetMail.text), 'Reset: destinatario y enlace');
+
+  await radm.post('/api/admin/inventario', { product_id: rid, code: 'RESEND-CODE-0002', lpa: 'LPA:1$smdp.ejemplo$SSS' });
+  r = await rpub.post('/api/pedidos', { items: [{ id: rid, qty: 1 }], customer: { ...CUSTOMER, email: 'resend-spei@ejemplo.com' }, payment: 'spei' });
+  ok(r.status === 200 && r.json.spei && r.json.spei.clabe, 'Pedido SPEI en servidor Resend', r.json);
+  const speiClabe = r.json.spei && r.json.spei.clabe;
+  let speiMail = null;
+  for (let i = 0; i < 50 && !speiMail; i++) {
+    speiMail = [...resendHits].reverse().find((h) => h.json && h.json.to && h.json.to[0] === 'resend-spei@ejemplo.com') || null;
+    if (!speiMail) await sleep(40);
+  }
+  ok(!!speiMail && /CLABE:/.test(speiMail.json.text) && speiMail.json.text.includes(speiClabe), 'SPEI: correo con CLABE por Resend', speiMail && speiMail.json);
+
+  const RF = await startServer({
+    NODE_ENV: 'test', ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW,
+    RESEND_API_KEY: FAKE_RESEND_KEY, RESEND_API_URL: resendBase,
+    RESEND_FROM: 'Pedidos <pedidos@esimgo.mx>', SMTP_FROM: 'ventas@esimgo.mx',
+  }, 'RF');
+  const rfadm = client(RF.base);
+  await rfadm.login('dueno', ADMIN_PW);
+  const beforeFrom = resendHits.length;
+  r = await rfadm.post('/api/admin/smtp-test', { to: 'from@ejemplo.com' });
+  ok(r.status === 200 && await waitHits(resendHits, beforeFrom + 1) && resendHits[resendHits.length - 1].json.from === 'Pedidos <pedidos@esimgo.mx>', 'RESEND_FROM tiene prioridad sobre SMTP_FROM');
+
+  const Smail = await startServer({
+    NODE_ENV: 'test', ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW,
+    SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtpPort), SMTP_FROM: 'smtp@esimgo.mx',
+  }, 'Smail');
+  ok(/Correo: SMTP/.test(Smail.log()) && !/Resend/.test(Smail.log()), 'Sin RESEND_API_KEY el arranque indica SMTP');
+  const sadm = client(Smail.base);
+  await sadm.login('dueno', ADMIN_PW);
+  r = await sadm.get('/api/admin/ajustes');
+  ok(r.json.smtp.configured && r.json.smtp.transport === 'smtp' && r.json.smtp.host === '127.0.0.1', 'Ajustes: transporte SMTP cuando no hay Resend');
+  const beforeSmtp = smtpInbox.length;
+  const beforeResendSmtp = resendHits.length;
+  r = await sadm.post('/api/admin/smtp-test', { to: 'smtp-dest@ejemplo.com' });
+  ok(r.status === 200 && r.json.ok, 'Prueba de correo por SMTP (sin Resend)');
+  ok(await waitHits(smtpInbox, beforeSmtp + 1) && /smtp-dest@ejemplo.com/.test(smtpInbox[smtpInbox.length - 1]), 'SMTP mock recibió la prueba');
+  ok(resendHits.length === beforeResendSmtp, 'Sin RESEND_API_KEY no se llama a Resend');
+
+  ok(/Correo: no configurado/.test(A.log()), 'Servidor sin correo: log de transporte no configurado');
+
   section('Navegador (Chromium)');
   await browserTests(A);
 

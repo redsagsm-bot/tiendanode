@@ -9,7 +9,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const os = require('node:os');
-const { sendMail } = require('./lib/smtp');
+const { sendMail: sendSmtp } = require('./lib/smtp');
+const { sendMail: sendResend } = require('./lib/resend');
 const { createPayPalClient, createMockPayPalClient } = require('./lib/paypal');
 const { createStripeClient, verifyWebhook } = require('./lib/stripe');
 const { createConektaClient, createMockConektaClient, extractSpeiMethod, verifyWebhookSignature, normalizePem, buildSpeiOrderPayload } = require('./lib/conekta');
@@ -354,6 +355,36 @@ function smtpConfig() {
   if (!host) return null;
   return { host, port: num(process.env.SMTP_PORT, 587), user: process.env.SMTP_USER || '', pass: process.env.SMTP_PASS || '',
     from: process.env.SMTP_FROM || process.env.SMTP_USER || '' };
+}
+function resendApiKey() { return String(process.env.RESEND_API_KEY || '').trim(); }
+function resendFrom() {
+  const custom = String(process.env.RESEND_FROM || '').trim();
+  if (custom) return custom;
+  return String(process.env.SMTP_FROM || '').trim();
+}
+// Resend (HTTPS) si hay RESEND_API_KEY; si no, SMTP como hasta ahora. Sin la clave, el envío no cambia.
+function mailConfig() {
+  const apiKey = resendApiKey();
+  if (apiKey) return { transport: 'resend', apiKey, from: resendFrom() };
+  const smtp = smtpConfig();
+  if (!smtp) return null;
+  return { transport: 'smtp', ...smtp };
+}
+function mailPublic() {
+  const mail = mailConfig();
+  if (!mail) return { configured: false, host: '', from: '', transport: '' };
+  if (mail.transport === 'resend') return { configured: true, host: 'api.resend.com', from: mail.from, transport: 'resend' };
+  return { configured: true, host: mail.host, from: mail.from, transport: 'smtp' };
+}
+function mailLogLabel() {
+  const mail = mailConfig();
+  if (!mail) return 'no configurado (opcional)';
+  if (mail.transport === 'resend') return 'Resend HTTPS' + (mail.from ? ' (remitente ' + mail.from + ')' : ' (falta RESEND_FROM o SMTP_FROM)');
+  return 'SMTP';
+}
+async function sendStoreMail(mail, msg) {
+  if (mail.transport === 'resend') return sendResend(mail, msg);
+  return sendSmtp(mail, msg);
 }
 
 // ---------------------------------------------------------------- Crypto helpers
@@ -868,8 +899,8 @@ function publicBase() { return (process.env.PUBLIC_URL || '').replace(/\/+$/, ''
 let lastBase = '';
 function statusLink(o) { return `${publicBase() || lastBase}/estado.html?n=${encodeURIComponent(o.number)}&t=${encodeURIComponent(o.token)}`; }
 async function sendDeliveryEmail(orderId, force = false) {
-  const smtp = smtpConfig();
-  if (!smtp) return { sent: false, reason: 'SMTP no configurado' };
+  const mail = mailConfig();
+  if (!mail) return { sent: false, reason: 'SMTP no configurado' };
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   if (!o || !o.paid_at) return { sent: false, reason: 'Pedido no pagado' };
   if (o.email_sent_at && !force) return { sent: false, reason: 'Ya enviado' };
@@ -907,14 +938,14 @@ async function sendDeliveryEmail(orderId, force = false) {
   lines.push('', `Ver tu pedido (y el código QR si aplica): ${statusLink(o)}`, '');
   if (tx.instructions.trim()) lines.push(fillTpl(tx.instructions, vars), '');
   lines.push(fillTpl(tx.signature, vars));
-  await sendMail(smtp, { to: o.email, subject: `${cfg.storeName} - Pedido ${o.number} (${pub.statusLabel})`, text: lines.join('\n') });
+  await sendStoreMail(mail, { to: o.email, subject: `${cfg.storeName} - Pedido ${o.number} (${pub.statusLabel})`, text: lines.join('\n') });
   db.prepare('UPDATE orders SET email_sent_at = ? WHERE id = ?').run(nowIso(), o.id);
   return { sent: true };
 }
 
 async function sendSpeiInstructionsEmail(orderId) {
-  const smtp = smtpConfig();
-  if (!smtp) return { sent: false, reason: 'SMTP no configurado' };
+  const mail = mailConfig();
+  if (!mail) return { sent: false, reason: 'SMTP no configurado' };
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   if (!o || o.payment_method !== 'spei' || o.status !== 'pendiente_pago' || !o.spei_clabe) return { sent: false, reason: 'Sin CLABE pendiente' };
   const cfg = storeConfig();
@@ -938,7 +969,7 @@ async function sendSpeiInstructionsEmail(orderId) {
     '',
     fillTpl(tx.signature, vars),
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '');
-  await sendMail(smtp, { to: o.email, subject: `${cfg.storeName} - Datos SPEI de tu pedido ${o.number}`, text: lines.join('\n') });
+  await sendStoreMail(mail, { to: o.email, subject: `${cfg.storeName} - Datos SPEI de tu pedido ${o.number}`, text: lines.join('\n') });
   return { sent: true };
 }
 
@@ -1366,11 +1397,11 @@ route('POST', '/api/cuenta/recuperar', async ({ body }) => {
   const token = crypto.randomBytes(24).toString('base64url');
   const expires = Date.now() + 3600e3; // 1 hora
   db.prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('reset_' + c.id, JSON.stringify({ token, expires }));
-  const smtp = smtpConfig();
-  if (smtp) {
+  const mail = mailConfig();
+  if (mail) {
     const link = (process.env.PUBLIC_URL || 'https://esimgo.mx') + '/restablecer.html?reset=' + token + '&id=' + c.id;
     try {
-      await sendMail(smtp, { to: email, subject: 'Restablecer contraseña - ' + storeConfig().storeName, text: `Hola,\n\nPara restablecer tu contraseña visita este enlace (válido por 1 hora):\n${link}\n\nSi no solicitaste esto, ignora este mensaje.` });
+      await sendStoreMail(mail, { to: email, subject: 'Restablecer contraseña - ' + storeConfig().storeName, text: `Hola,\n\nPara restablecer tu contraseña visita este enlace (válido por 1 hora):\n${link}\n\nSi no solicitaste esto, ignora este mensaje.` });
     } catch (e) { console.error('[reset]', e.message); }
   }
   return { ok: true, message: 'Si el correo existe, te enviamos instrucciones.' };
@@ -1644,7 +1675,7 @@ admin('POST', '/api/admin/pedidos/:id/nota', ({ params, body }) => {
 admin('POST', '/api/admin/pedidos/:id/reenviar', async ({ params }) => {
   const o = getOrder(params.id);
   if (!o.paid_at) fail(400, 'El pedido no está pagado');
-  if (!smtpConfig()) fail(400, 'El correo (SMTP) no está configurado. Comparte al cliente su enlace privado del pedido.', { link: statusLink(o) });
+  if (!mailConfig()) fail(400, 'El correo (SMTP) no está configurado. Comparte al cliente su enlace privado del pedido.', { link: statusLink(o) });
   try { return await sendDeliveryEmail(o.id, true); } catch (e) { fail(502, 'Error al enviar correo: ' + e.message); }
 });
 
@@ -1659,9 +1690,9 @@ admin('DELETE', '/api/admin/mensajes/:id', ({ params }) => { db.prepare('DELETE 
 
 // ---- Admin: settings
 admin('GET', '/api/admin/ajustes', () => {
-  const pp = paypalConfig(), smtp = smtpConfig();
+  const pp = paypalConfig();
   return { ...storeConfig(), email: emailTexts(), emailDefaults: DEFAULT_EMAIL, paypal: { mode: pp.mode, clientId: pp.clientId || '', secretSet: !!pp.secret, secretMasked: pp.secret ? '••••••••' + pp.secret.slice(-4) : '',
-    fromEnv: pp.fromEnv, mock: PAYPAL_MOCK }, smtp: { configured: !!smtp, host: smtp ? smtp.host : '', from: smtp ? smtp.from : '' }, telegram: { configured: telegramEnabled() },
+    fromEnv: pp.fromEnv, mock: PAYPAL_MOCK }, smtp: mailPublic(), telegram: { configured: telegramEnabled() },
     tiktokPixelId: resolveTiktokPixelId(), tiktokPixelFromEnv: tiktokPixelFromEnv(), tiktokPixelDefault: TIKTOK_PIXEL_DEFAULT };
 });
 admin('PUT', '/api/admin/ajustes', ({ body }) => {
@@ -1701,11 +1732,11 @@ admin('PUT', '/api/admin/ajustes', ({ body }) => {
   return { ok: true };
 });
 admin('POST', '/api/admin/smtp-test', async ({ body }) => {
-  const smtp = smtpConfig();
-  if (!smtp) fail(400, 'SMTP no configurado. Define SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS y SMTP_FROM en Railway.');
+  const mail = mailConfig();
+  if (!mail) fail(400, 'SMTP no configurado. Define SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS y SMTP_FROM en Railway.');
   const to = str(body.to, { min: 5, max: 160, name: 'Correo destino', re: EMAIL_RE });
-  try { await sendMail(smtp, { to, subject: `${storeConfig().storeName}: prueba de correo`, text: 'Si recibes este mensaje, el correo de la tienda funciona correctamente.' }); }
-  catch (e) { fail(502, 'Error SMTP: ' + e.message); }
+  try { await sendStoreMail(mail, { to, subject: `${storeConfig().storeName}: prueba de correo`, text: 'Si recibes este mensaje, el correo de la tienda funciona correctamente.' }); }
+  catch (e) { fail(502, (mail.transport === 'resend' ? 'Error de correo: ' : 'Error SMTP: ') + e.message); }
   return { ok: true };
 });
 admin('GET', '/api/admin/respaldo', ({ res }) => {
@@ -2711,7 +2742,7 @@ server.listen(PORT, HOST, () => {
   const a = server.address();
   const pp = paypalConfig();
   console.log(`[tienda] Escuchando en http://${HOST}:${a.port}  (DATA_DIR=${DATA_DIR})`);
-  console.log(`[tienda] PayPal: ${PAYPAL_MOCK ? 'SIMULADO (solo pruebas)' : pp.enabled ? 'activo (' + pp.mode + ')' : 'no configurado'} | Stripe: ${stripeEnabled() ? 'activo' : 'no configurado'} | Conekta SPEI: ${CONEKTA_MOCK ? 'SIMULADO (solo pruebas)' : conektaEnabled() ? 'activo' : 'no configurado'} | Correo SMTP: ${smtpConfig() ? 'configurado' : 'no configurado (opcional)'} | Telegram: ${telegramEnabled() ? 'configurado' : 'no configurado (opcional)'}${telegramEnabled() ? (VISITAS_ON ? ' (visitas activas)' : ' (visitas apagadas)') : ''} | Tidio: ${TIDIO_KEY ? 'activo' : 'no configurado (opcional)'} | GTM: ${GTM_ID ? 'activo (' + GTM_ID + ')' : 'no configurado'} | TikTok: ${resolveTiktokPixelId() ? 'activo (' + resolveTiktokPixelId() + ')' : 'no configurado'}`);
+  console.log(`[tienda] PayPal: ${PAYPAL_MOCK ? 'SIMULADO (solo pruebas)' : pp.enabled ? 'activo (' + pp.mode + ')' : 'no configurado'} | Stripe: ${stripeEnabled() ? 'activo' : 'no configurado'} | Conekta SPEI: ${CONEKTA_MOCK ? 'SIMULADO (solo pruebas)' : conektaEnabled() ? 'activo' : 'no configurado'} | Correo: ${mailLogLabel()} | Telegram: ${telegramEnabled() ? 'configurado' : 'no configurado (opcional)'}${telegramEnabled() ? (VISITAS_ON ? ' (visitas activas)' : ' (visitas apagadas)') : ''} | Tidio: ${TIDIO_KEY ? 'activo' : 'no configurado (opcional)'} | GTM: ${GTM_ID ? 'activo (' + GTM_ID + ')' : 'no configurado'} | TikTok: ${resolveTiktokPixelId() ? 'activo (' + resolveTiktokPixelId() + ')' : 'no configurado'}`);
 });
 function shutdown() {
   console.log('[tienda] Cerrando...');
