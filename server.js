@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, 
   type TEXT NOT NULL CHECK(type IN ('esim','sim','electronicos')), price INTEGER NOT NULL CHECK(price >= 0),
   description TEXT NOT NULL DEFAULT '', data_amount TEXT NOT NULL DEFAULT '', validity_days INTEGER NOT NULL DEFAULT 0,
   image TEXT NOT NULL DEFAULT '', stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), active INTEGER NOT NULL DEFAULT 1,
-  featured INTEGER NOT NULL DEFAULT 0, pedir_lada INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+  featured INTEGER NOT NULL DEFAULT 0, pedir_lada INTEGER NOT NULL DEFAULT 0, entrega_manual INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, phone TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, number TEXT UNIQUE NOT NULL, token TEXT NOT NULL,
   customer_id INTEGER REFERENCES customers(id), name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL, address TEXT,
@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, number TEXT UNIQUE NOT
   email_sent_at TEXT);
 CREATE TABLE IF NOT EXISTS order_items(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
   product_id INTEGER NOT NULL REFERENCES products(id), name TEXT NOT NULL, carrier TEXT, type TEXT NOT NULL,
-  qty INTEGER NOT NULL CHECK(qty > 0), unit_price INTEGER NOT NULL, lada TEXT);
+  qty INTEGER NOT NULL CHECK(qty > 0), unit_price INTEGER NOT NULL, lada TEXT, entrega_manual INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS review_invites(
   id INTEGER PRIMARY KEY, order_item_id INTEGER NOT NULL UNIQUE REFERENCES order_items(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, used_at TEXT, created_at TEXT NOT NULL
@@ -162,6 +162,17 @@ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_conekta ON orders(conekta_
   if (!icols.includes('lada')) db.exec('ALTER TABLE order_items ADD COLUMN lada TEXT');
 }
 
+// Entrega manual por producto eSIM: stock editable, sin asignar códigos al pagar. Default apagado.
+{
+  const pcols = db.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
+  if (!pcols.includes('entrega_manual')) {
+    db.exec('ALTER TABLE products ADD COLUMN entrega_manual INTEGER NOT NULL DEFAULT 0');
+    console.log('[migracion] products ahora acepta entrega_manual');
+  }
+  const icols = db.prepare('PRAGMA table_info(order_items)').all().map((c) => c.name);
+  if (!icols.includes('entrega_manual')) db.exec('ALTER TABLE order_items ADD COLUMN entrega_manual INTEGER NOT NULL DEFAULT 0');
+}
+
 // Sitemap SEO: conservar la fecha de última modificación editorial del producto.
 {
   const cols = db.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
@@ -197,6 +208,9 @@ function itemLadaLabel(it) {
   return lada ? `${it.name} (LADA ${lada})` : it.name;
 }
 const isPhysical = (t) => t === 'sim' || t === 'electronicos';
+const isManualEsim = (row) => !!(row && row.type === 'esim' && (row.entrega_manual || row.entregaManual));
+const usesNumericStock = (row) => isPhysical(row && row.type) || isManualEsim(row);
+const MANUAL_ESIM_MSG = 'Te enviaremos tu eSIM manualmente en breve por correo/WhatsApp.';
 const TYPE_LABEL = { esim: 'eSIM', sim: 'SIM física', electronicos: 'Electrónicos' };
 let inTx = false;
 function tx(fn) {
@@ -565,11 +579,11 @@ function fileDims(filename) {
 // ---------------------------------------------------------------- Products
 const availStmt = db.prepare("SELECT COUNT(*) n FROM esim_codes WHERE product_id = ? AND status = 'disponible'");
 function productOut(p, admin = false) {
-  const stock = p.type === 'esim' ? availStmt.get(p.id).n : p.stock;
+  const stock = p.type === 'esim' && !p.entrega_manual ? availStmt.get(p.id).n : p.stock;
   const dims = p.image ? fileDims(p.image) : null;
   const o = { id: p.id, name: p.name, carrier: p.carrier, type: p.type, price: p.price, description: p.description,
     dataAmount: p.data_amount, validityDays: p.validity_days, image: p.image ? '/uploads/' + p.image : '', stock, featured: !!p.featured,
-    pedirLada: !!p.pedir_lada };
+    pedirLada: !!p.pedir_lada, entregaManual: p.type === 'esim' && !!p.entrega_manual };
   if (dims) { o.imageWidth = dims.width; o.imageHeight = dims.height; }
   if (admin) { o.active = !!p.active; o.createdAt = p.created_at; }
   return o;
@@ -604,6 +618,7 @@ function productInput(b, partial = false) {
   if (has('active')) out.active = b.active === false || b.active === 0 || b.active === '0' ? 0 : 1;
   if (has('featured')) out.featured = b.featured ? 1 : 0;
   if (has('pedirLada')) out.pedir_lada = b.pedirLada ? 1 : 0;
+  if (has('entregaManual')) out.entrega_manual = b.entregaManual ? 1 : 0;
   if (b.image !== undefined) {
     if (b.image === '' || b.image === null) out.image = '';
     else { const m = /^(?:\/uploads\/)?([a-f0-9]{32}\.(?:png|jpg|webp|gif))$/.exec(String(b.image)); if (!m) fail(400, 'Imagen inválida'); out.image = m[1]; }
@@ -623,7 +638,7 @@ const itemsStmt = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER
 
 function releaseReservation(o) {
   if (!o.reserved) return;
-  for (const it of itemsStmt.all(o.id)) if (isPhysical(it.type)) db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(it.qty, it.product_id);
+  for (const it of itemsStmt.all(o.id)) if (usesNumericStock(it)) db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(it.qty, it.product_id);
   db.prepare("UPDATE esim_codes SET status = 'disponible', reserved_order_id = NULL WHERE reserved_order_id = ? AND status = 'reservado'").run(o.id);
   db.prepare('UPDATE orders SET reserved = 0 WHERE id = ?').run(o.id);
 }
@@ -718,9 +733,9 @@ function createOrderTx(b) {
       .run(number, token, cust.id, name, email, phone, address ? JSON.stringify(address) : null, subtotal, shipping, total, method, nowIso(), expires);
     const orderId = Number(o.lastInsertRowid);
     for (const { p, qty, lada } of products) {
-      db.prepare('INSERT INTO order_items(order_id, product_id, name, carrier, type, qty, unit_price, lada) VALUES(?,?,?,?,?,?,?,?)')
-        .run(orderId, p.id, p.name, p.carrier, p.type, qty, p.price, lada || null);
-      if (isPhysical(p.type)) {
+      db.prepare('INSERT INTO order_items(order_id, product_id, name, carrier, type, qty, unit_price, lada, entrega_manual) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run(orderId, p.id, p.name, p.carrier, p.type, qty, p.price, lada || null, isManualEsim(p) ? 1 : 0);
+      if (usesNumericStock(p)) {
         const r = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?').run(qty, p.id, qty);
         if (r.changes !== 1) fail(409, `Sin existencias suficientes de "${p.name}"`);
       } else {
@@ -788,10 +803,10 @@ function confirmPaid(orderId, { captureId = null, by = 'sistema' } = {}) {
     const items = itemsStmt.all(o.id);
     const problems = [];
     for (const it of items) {
-      if (isPhysical(it.type)) {
+      if (usesNumericStock(it)) {
         if (!o.reserved) {
           const r = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?').run(it.qty, it.product_id, it.qty);
-          if (r.changes !== 1) problems.push(`Sin stock físico para "${it.name}"`);
+          if (r.changes !== 1) problems.push(isPhysical(it.type) ? `Sin stock físico para "${it.name}"` : `Sin existencias suficientes de "${it.name}"`);
         }
         continue;
       }
@@ -808,7 +823,8 @@ function confirmPaid(orderId, { captureId = null, by = 'sistema' } = {}) {
     }
     db.prepare("UPDATE esim_codes SET status = 'disponible', reserved_order_id = NULL WHERE reserved_order_id = ? AND status = 'reservado'").run(o.id);
     const hasSim = items.some((i) => isPhysical(i.type));
-    const status = hasSim || problems.length ? 'pagado' : 'entregado';
+    const hasManualEsim = items.some((i) => isManualEsim(i));
+    const status = hasSim || hasManualEsim || problems.length ? 'pagado' : 'entregado';
     const note = [o.notes, problems.length ? `ATENCIÓN (${nowIso()}): ${problems.join('; ')}` : '', `Pago confirmado por ${by} (${nowIso()})`]
       .filter(Boolean).join('\n');
     db.prepare('UPDATE orders SET status = ?, paid_at = ?, paypal_capture_id = COALESCE(?, paypal_capture_id), reserved = 0, notes = ? WHERE id = ?')
@@ -818,7 +834,8 @@ function confirmPaid(orderId, { captureId = null, by = 'sistema' } = {}) {
   if (!res.already && telegramEnabled()) {
     try {
       const s = orderSummary(orderId);
-      notifyAdmin(`Pago confirmado ${s.o.number}\n${s.o.name} - ${s.total}\n${s.lines}${res.problems && res.problems.length ? '\nATENCION: ' + res.problems.join('; ') : ''}`);
+      const manualNote = s.items.some((i) => isManualEsim(i)) ? '\nENTREGA MANUAL PENDIENTE: enviar eSIM por correo/WhatsApp' : '';
+      notifyAdmin(`Pago confirmado ${s.o.number}\n${s.o.name} - ${s.total}\n${s.lines}${manualNote}${res.problems && res.problems.length ? '\nATENCION: ' + res.problems.join('; ') : ''}`);
       notifyLowStock(s.items);
     } catch (e) { console.error('[telegram]', e.message); }
   }
@@ -833,7 +850,7 @@ function fillMissingCodes(orderId) {
     if (!o || !o.paid_at || o.status === 'reembolsado') return 0;
     let added = 0, missing = 0;
     for (const it of itemsStmt.all(o.id)) {
-      if (it.type !== 'esim') continue;
+      if (it.type !== 'esim' || it.entrega_manual) continue;
       const have = db.prepare('SELECT COUNT(*) n FROM esim_codes WHERE order_item_id = ?').get(it.id).n;
       for (let k = have; k < it.qty; k++) {
         const r = db.prepare(`UPDATE esim_codes SET status = 'asignado', order_item_id = ?, reserved_order_id = ?, assigned_at = ?
@@ -841,7 +858,7 @@ function fillMissingCodes(orderId) {
         if (r.changes === 1) added++; else { missing++; break; }
       }
     }
-    if (added && !missing && o.status === 'pagado' && !itemsStmt.all(o.id).some((i) => isPhysical(i.type))) db.prepare("UPDATE orders SET status = 'entregado' WHERE id = ?").run(o.id);
+    if (added && !missing && o.status === 'pagado' && !itemsStmt.all(o.id).some((i) => isPhysical(i.type) || isManualEsim(i))) db.prepare("UPDATE orders SET status = 'entregado' WHERE id = ?").run(o.id);
     return added;
   });
 }
@@ -864,7 +881,10 @@ function orderPublic(o, reveal) {
   const cfg = storeConfig();
   const items = itemsStmt.all(o.id).map((it) => ({
     name: it.name, carrier: it.carrier, type: it.type, qty: it.qty, unitPrice: it.unit_price, lada: it.lada || '', productId: it.product_id,
-    codes: it.type === 'esim' && o.paid_at && reveal && o.status !== 'reembolsado' ? codesFor(it.id, true) : [],
+    entregaManual: !!it.entrega_manual,
+    codes: it.type === 'esim' && o.paid_at && reveal && o.status !== 'reembolsado'
+      ? (it.entrega_manual ? Array.from({ length: it.qty }, () => ({ manual: true, code: '', lpa: '', qr: '' })) : codesFor(it.id, true))
+      : [],
   }));
   return {
     number: o.number, status: o.status, statusLabel: STATUS_LABEL[o.status] || o.status, paymentMethod: o.payment_method,
@@ -932,7 +952,8 @@ async function sendDeliveryEmail(orderId, force = false) {
         if (reviewToken) lines.push(`   Comparte tu opinión sobre este producto: ${publicBase() || lastBase}/resena.html?t=${encodeURIComponent(reviewToken)}`);
       }
     }
-    for (const c of it.codes) { if (c.manual) { lines.push('   Tu código de activación eSIM te llegará por correo en breve.'); continue; } lines.push(`   Código de activación: ${c.code}`); if (c.lpa) lines.push(`   LPA: ${c.lpa}`); }
+    if (it.entregaManual) lines.push('   ' + MANUAL_ESIM_MSG);
+    else for (const c of it.codes) { if (c.manual) { lines.push('   ' + MANUAL_ESIM_MSG); continue; } lines.push(`   Código de activación: ${c.code}`); if (c.lpa) lines.push(`   LPA: ${c.lpa}`); }
   }
   if (pub.tracking) lines.push('', `Guía de envío: ${pub.tracking} ${pub.shipCarrier}`);
   lines.push('', `Ver tu pedido (y el código QR si aplica): ${statusLink(o)}`, '');
@@ -1498,8 +1519,10 @@ admin('GET', '/api/admin/dashboard', () => {
   return {
     today: sales(startOf('day')), week: sales(startOf('week')), month: sales(startOf('month')),
     byStatus: db.prepare('SELECT status, COUNT(*) n FROM orders GROUP BY status').all().map((r) => ({ ...r, label: STATUS_LABEL[r.status] || r.status })),
-    daily: days.map(({ date, total }) => ({ date, total })), lowStock: low.map((p) => ({ id: p.id, name: p.name, stock: p.stock, type: p.type })),
+    daily: days.map(({ date, total }) => ({ date, total })), lowStock: low.map((p) => ({ id: p.id, name: p.name, stock: p.stock, type: p.type, entregaManual: !!p.entregaManual })),
     pendingManual: db.prepare("SELECT COUNT(*) n FROM orders WHERE status = 'pendiente_pago' AND payment_method = 'manual'").get().n,
+    pendingManualDelivery: db.prepare(`SELECT COUNT(DISTINCT o.id) n FROM orders o JOIN order_items i ON i.order_id = o.id
+      WHERE i.entrega_manual = 1 AND o.paid_at IS NOT NULL AND o.status NOT IN ('entregado','reembolsado','cancelado')`).get().n,
     toShip: db.prepare("SELECT COUNT(*) n FROM orders WHERE status IN ('pagado','preparando')").get().n,
     messages: db.prepare('SELECT COUNT(*) n FROM messages').get().n, lowStockThreshold: LOW_STOCK,
   };
@@ -1510,8 +1533,9 @@ admin('GET', '/api/admin/productos', ({ query }) => ({ productos: listProducts({
 admin('POST', '/api/admin/productos', ({ body }) => {
   const p = productInput(body);
   const createdAt = nowIso();
-  const r = db.prepare(`INSERT INTO products(name, carrier, type, price, description, data_amount, validity_days, image, stock, active, featured, pedir_lada, created_at, updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(p.name, p.carrier, p.type, p.price, p.description, p.data_amount, p.validity_days, p.image || '', p.stock, p.active, p.featured, p.pedir_lada ?? 0, createdAt, createdAt);
+  if (p.type !== 'esim') p.entrega_manual = 0;
+  const r = db.prepare(`INSERT INTO products(name, carrier, type, price, description, data_amount, validity_days, image, stock, active, featured, pedir_lada, entrega_manual, created_at, updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(p.name, p.carrier, p.type, p.price, p.description, p.data_amount, p.validity_days, p.image || '', p.stock, p.active, p.featured, p.pedir_lada ?? 0, p.entrega_manual ?? 0, createdAt, createdAt);
   return { producto: productOut(db.prepare('SELECT * FROM products WHERE id = ?').get(r.lastInsertRowid), true) };
 });
 admin('PUT', '/api/admin/productos/:id', ({ body, params }) => {
@@ -1519,6 +1543,8 @@ admin('PUT', '/api/admin/productos/:id', ({ body, params }) => {
   if (!cur) fail(404, 'Producto no encontrado');
   const p = productInput(body, true);
   if (p.type && p.type !== cur.type && db.prepare('SELECT COUNT(*) n FROM esim_codes WHERE product_id = ?').get(cur.id).n > 0) fail(400, 'No puedes cambiar el tipo de un producto que tiene códigos eSIM');
+  const nextType = p.type || cur.type;
+  if (nextType !== 'esim') p.entrega_manual = 0;
   const keys = Object.keys(p);
   if (keys.length) db.prepare(`UPDATE products SET ${keys.map((k) => k + ' = ?').join(', ')}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => p[k]), nowIso(), cur.id);
   return { producto: productOut(db.prepare('SELECT * FROM products WHERE id = ?').get(cur.id), true) };
@@ -1537,7 +1563,7 @@ admin('POST', '/api/admin/upload', ({ body }) => ({ url: '/uploads/' + saveImage
 // ---- Admin: inventory
 admin('GET', '/api/admin/inventario', ({ query }) => {
   const pid = query.product_id ? int(query.product_id, { min: 1, name: 'Producto' }) : null;
-  const summary = db.prepare(`SELECT p.id, p.name, p.carrier,
+  const summary = db.prepare(`SELECT p.id, p.name, p.carrier, p.entrega_manual, p.stock,
       SUM(CASE WHEN c.status = 'disponible' THEN 1 ELSE 0 END) disponibles,
       SUM(CASE WHEN c.status = 'reservado' THEN 1 ELSE 0 END) reservados,
       SUM(CASE WHEN c.status = 'asignado' THEN 1 ELSE 0 END) asignados
@@ -1549,7 +1575,7 @@ admin('GET', '/api/admin/inventario', ({ query }) => {
       .map((c) => ({ id: c.id, status: c.status, code: c.status === 'disponible' ? c.code : mask(c.code), hasQr: !!c.qr_file,
         createdAt: c.created_at, assignedAt: c.assigned_at, order: c.status === 'disponible' ? '' : c.order_number || '' }));
   }
-  return { resumen: summary.map((s) => ({ ...s, disponibles: s.disponibles || 0, reservados: s.reservados || 0, asignados: s.asignados || 0 })), codigos: codes };
+  return { resumen: summary.map((s) => ({ id: s.id, name: s.name, carrier: s.carrier, entregaManual: !!s.entrega_manual, stock: s.entrega_manual ? s.stock : (s.disponibles || 0), disponibles: s.disponibles || 0, reservados: s.reservados || 0, asignados: s.asignados || 0 })), codigos: codes };
 });
 admin('POST', '/api/admin/inventario', ({ body }) => {
   const pid = int(body.product_id, { min: 1, name: 'Producto' });
@@ -1597,16 +1623,26 @@ admin('DELETE', '/api/admin/inventario/:id', ({ params }) => {
 });
 
 // ---- Admin: orders
+function orderHasManualPending(o, items) {
+  return !!(o.paid_at && o.status !== 'reembolsado' && o.status !== 'entregado' && items.some((i) => isManualEsim(i)));
+}
+function nextStatuses(o, items) {
+  if (o.status === 'pagado' && !items.some((i) => isPhysical(i.type))) return ['entregado'];
+  return NEXT[o.status] || [];
+}
 function orderAdmin(o) {
-  const items = itemsStmt.all(o.id).map((it) => ({ id: it.id, name: it.name, carrier: it.carrier, type: it.type, qty: it.qty, unitPrice: it.unit_price, lada: it.lada || '',
-    codes: it.type === 'esim' ? codesFor(it.id, false) : [] }));
+  const rawItems = itemsStmt.all(o.id);
+  const items = rawItems.map((it) => ({ id: it.id, name: it.name, carrier: it.carrier, type: it.type, qty: it.qty, unitPrice: it.unit_price, lada: it.lada || '',
+    entregaManual: !!it.entrega_manual,
+    codes: it.type === 'esim' && !it.entrega_manual ? codesFor(it.id, false) : [] }));
   return { id: o.id, number: o.number, status: o.status, statusLabel: STATUS_LABEL[o.status] || o.status, name: o.name, email: o.email, phone: o.phone,
     address: o.address ? JSON.parse(o.address) : null, subtotal: o.subtotal, shipping: o.shipping, total: o.total, paymentMethod: o.payment_method,
     paypalOrderId: o.paypal_order_id || '', paypalCaptureId: o.paypal_capture_id || '',
     conektaOrderId: o.conekta_order_id || '', speiClabe: o.spei_clabe || '', speiBank: o.spei_bank || '',
     tracking: o.tracking || '', shipCarrier: o.ship_carrier || '',
     notes: o.notes || '', refundNote: o.refund_note || '', createdAt: o.created_at, paidAt: o.paid_at, emailSentAt: o.email_sent_at,
-    expiresAt: o.expires_at ? new Date(o.expires_at).toISOString() : null, items, next: NEXT[o.status] || [] };
+    expiresAt: o.expires_at ? new Date(o.expires_at).toISOString() : null, items, next: nextStatuses(o, rawItems),
+    manualDeliveryPending: orderHasManualPending(o, rawItems) };
 }
 const NEXT = { pagado: ['preparando', 'enviado'], preparando: ['enviado'], enviado: ['entregado'] };
 admin('GET', '/api/admin/resenas', ({ query }) => {
@@ -1626,8 +1662,12 @@ admin('GET', '/api/admin/pedidos', ({ query }) => {
   if (query.status && STATUS_LABEL[query.status]) { where.push('status = ?'); args.push(query.status); }
   if (query.q) { const l = likeArg(query.q); where.push("(number LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\')"); args.push(l, l, l, l); }
   const rows = db.prepare(`SELECT * FROM orders ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT 500`).all(...args);
-  return { pedidos: rows.map((o) => ({ id: o.id, number: o.number, status: o.status, statusLabel: STATUS_LABEL[o.status], name: o.name, email: o.email,
-    total: o.total, paymentMethod: o.payment_method, createdAt: o.created_at, paidAt: o.paid_at })), statuses: STATUS_LABEL };
+  return { pedidos: rows.map((o) => {
+    const items = itemsStmt.all(o.id);
+    return { id: o.id, number: o.number, status: o.status, statusLabel: STATUS_LABEL[o.status], name: o.name, email: o.email,
+      total: o.total, paymentMethod: o.payment_method, createdAt: o.created_at, paidAt: o.paid_at,
+      manualDeliveryPending: orderHasManualPending(o, items) };
+  }), statuses: STATUS_LABEL };
 });
 const getOrder = (id) => db.prepare('SELECT * FROM orders WHERE id = ?').get(id) || fail(404, 'Pedido no encontrado');
 admin('GET', '/api/admin/pedidos/:id', ({ params }) => ({ pedido: orderAdmin(getOrder(params.id)), enlace: statusLink(getOrder(params.id)) }));
@@ -1641,7 +1681,7 @@ admin('POST', '/api/admin/pedidos/:id/confirmar', ({ params, session }) => {
 admin('POST', '/api/admin/pedidos/:id/estado', ({ params, body }) => {
   const o = getOrder(params.id);
   const st = String(body.status || '');
-  if (!(NEXT[o.status] || []).includes(st)) fail(400, `No se puede pasar de "${STATUS_LABEL[o.status]}" a "${STATUS_LABEL[st] || st}"`);
+  if (!nextStatuses(o, itemsStmt.all(o.id)).includes(st)) fail(400, `No se puede pasar de "${STATUS_LABEL[o.status]}" a "${STATUS_LABEL[st] || st}"`);
   let tracking = o.tracking, shipCarrier = o.ship_carrier;
   if (st === 'enviado') {
     tracking = str(body.tracking, { min: 4, max: 80, name: 'Número de guía' });
@@ -1954,7 +1994,9 @@ function productDetailHtml(p) {
   if (p.dataAmount) bits.push(`<li>Datos: ${escHtml(p.dataAmount)}</li>`);
   if (p.validityDays) bits.push(`<li>Vigencia: ${escHtml(String(p.validityDays))} días</li>`);
   bits.push(p.type === 'esim'
-    ? '<li data-web-only>Entrega: inmediata por código QR al confirmar tu pago</li><li data-app-only>Entrega: digital, con código QR</li>'
+    ? (p.entregaManual
+      ? '<li>Entrega: te enviaremos tu eSIM manualmente en breve por correo/WhatsApp</li>'
+      : '<li data-web-only>Entrega: inmediata por código QR al confirmar tu pago</li><li data-app-only>Entrega: digital, con código QR</li>')
     : '<li>Entrega: envío a domicilio con número de guía</li>');
   bits.push(`<li>${p.stock > 0 ? 'Disponible' : 'Agotado'}</li>`);
   const color = CARRIER_COLORS[p.carrier] || '#475569';

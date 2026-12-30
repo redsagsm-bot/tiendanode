@@ -55,7 +55,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         h('ul', {},
           p.dataAmount ? h('li', { text: 'Datos: ' + p.dataAmount }) : null,
           p.validityDays ? h('li', { text: 'Vigencia: ' + p.validityDays + ' días' }) : null,
-          h('li', { text: p.type === 'esim' ? 'Entrega: inmediata por código QR al confirmar tu pago' : 'Entrega: envío a domicilio con número de guía' }),
+          h('li', { text: p.type === 'esim' ? (p.entregaManual ? 'Entrega: te enviaremos tu eSIM manualmente en breve por correo/WhatsApp' : 'Entrega: inmediata por código QR al confirmar tu pago') : 'Entrega: envío a domicilio con número de guía' }),
           h('li', { text: out ? 'Agotado' : p.stock <= 5 ? `¡Últimas ${p.stock} piezas!` : 'Disponible' })),
         h('p', { style: { whiteSpace: 'pre-line' }, text: p.description || '' }),
         buy)));

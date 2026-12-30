@@ -1353,6 +1353,143 @@ async function main() {
 
   ok(/Correo: no configurado/.test(A.log()), 'Servidor sin correo: log de transporte no configurado');
 
+  section('eSIM con entrega manual');
+  r = await adm.login('dueno', 'NuevaClaveSegura123');
+  ok(r.status === 200, 'Reingreso al panel para probar entrega manual');
+  r = await pub.get('/api/productos/' + esim.id);
+  ok(r.json.producto.entregaManual === false && r.json.producto.stock >= 0, 'eSIM normal sigue sin entrega manual');
+  r = await adm.post('/api/admin/productos', { name: 'eSIM manual prueba', carrier: 'Telcel', type: 'esim', price: '180', dataAmount: '8 GB', validityDays: 30, stock: 2, active: true, entregaManual: true });
+  ok(r.status === 200 && r.json.producto.entregaManual === true && r.json.producto.stock === 2, 'Admin crea eSIM con entrega manual y stock editable', r.json.producto);
+  const man = r.json.producto;
+  r = await pub.get('/api/productos/' + man.id);
+  ok(r.json.producto.stock === 2 && r.json.producto.entregaManual === true, 'La tienda usa el stock manual, no el conteo de códigos');
+  r = await pub.get('/producto.html?id=' + man.id);
+  ok(r.status === 200 && /te enviaremos tu eSIM manualmente en breve por correo\/WhatsApp/i.test(r.text), 'Ficha pública avisa entrega manual');
+  r = await adm.post('/api/admin/inventario', { product_id: man.id, code: 'MANUAL-NO-USAR-0001' });
+  ok(r.status === 200 && r.json.added === 1, 'Se pueden guardar códigos, pero no definen el stock manual');
+  r = await pub.get('/api/productos/' + man.id);
+  ok(r.json.producto.stock === 2, 'Agregar un código no cambia el stock de entrega manual');
+  r = await pub.post('/api/pedidos', { items: [{ id: man.id, qty: 1 }], customer: { ...CUSTOMER, email: 'manual-esim@ejemplo.com' }, payment: 'paypal' });
+  ok(r.status === 200, 'Pedido de eSIM manual');
+  const om = r.json;
+  r = await pub.get('/api/productos/' + man.id);
+  ok(r.json.producto.stock === 1, 'Al comprar se descuenta el stock manual (2 → 1)');
+  await pub.post('/api/paypal/crear', { number: om.number, token: om.token });
+  r = await pub.post('/api/paypal/capturar', { number: om.number, token: om.token });
+  ok(r.status === 200 && r.json.status === 'pagado', 'Pago de eSIM manual queda en pagado, no entregado automático', r.json);
+  r = await pub.get(`/api/pedidos/estado?n=${om.number}&t=${om.token}`);
+  ok(r.json.pedido.items[0].entregaManual === true && r.json.pedido.items[0].codes.every((c) => c.manual) && r.json.pedido.items[0].codes.every((c) => !c.code), 'Cliente ve entrega manual y no recibe código', r.json.pedido.items[0]);
+  r = await adm.get('/api/admin/inventario?product_id=' + man.id);
+  ok(r.json.codigos.every((c) => c.status === 'disponible'), 'No se asigna el código guardado en inventario');
+  r = await adm.get('/api/admin/pedidos?q=' + om.number);
+  const omid = r.json.pedidos[0].id;
+  ok(r.json.pedidos[0].manualDeliveryPending === true, 'Listado de pedidos marca entrega manual pendiente');
+  r = await adm.get('/api/admin/pedidos/' + omid);
+  ok(r.json.pedido.manualDeliveryPending === true && r.json.pedido.items[0].entregaManual && r.json.pedido.items[0].codes.length === 0, 'Detalle admin: entrega manual pendiente y sin códigos');
+  r = await adm.get('/api/admin/dashboard');
+  ok(r.json.pendingManualDelivery >= 1, 'Dashboard cuenta eSIM manual por enviar');
+  r = await adm.post(`/api/admin/pedidos/${omid}/estado`, { status: 'entregado' });
+  ok(r.status === 200 && r.json.pedido.status === 'entregado' && r.json.pedido.manualDeliveryPending === false, 'Admin marca la eSIM manual como entregada');
+  r = await pub.post('/api/pedidos', { items: [{ id: man.id, qty: 1 }], customer: CUSTOMER, payment: 'manual' });
+  ok(r.status === 200, 'Segundo pedido manual reserva la última unidad');
+  const om2 = r.json;
+  r = await pub.get('/api/productos/' + man.id);
+  ok(r.json.producto.stock === 0, 'Stock manual llega a 0');
+  r = await pub.post('/api/pedidos', { items: [{ id: man.id, qty: 1 }], customer: CUSTOMER, payment: 'manual' });
+  ok(r.status === 409, 'Sin stock manual → 409');
+  r = await adm.get('/api/admin/pedidos?q=' + om2.number);
+  r = await adm.post(`/api/admin/pedidos/${r.json.pedidos[0].id}/cancelar`, {});
+  ok(r.status === 200, 'Cancelar pedido de eSIM manual');
+  r = await pub.get('/api/productos/' + man.id);
+  ok(r.json.producto.stock === 1, 'Cancelar devuelve el stock manual');
+  r = await pub.get('/api/productos/' + esim.id);
+  const autoStock = r.json.producto.stock;
+  ok(autoStock >= 1 && r.json.producto.entregaManual === false, 'eSIM automática conserva stock por códigos');
+  r = await pub.post('/api/pedidos', { items: [{ id: esim.id, qty: 1 }], customer: { ...CUSTOMER, email: 'auto-sigue@ejemplo.com' }, payment: 'paypal' });
+  ok(r.status === 200, 'eSIM automática se puede seguir comprando');
+  const oa = r.json;
+  await pub.post('/api/paypal/crear', { number: oa.number, token: oa.token });
+  r = await pub.post('/api/paypal/capturar', { number: oa.number, token: oa.token });
+  ok(r.status === 200 && r.json.status === 'entregado', 'eSIM automática sigue entregándose sola');
+  r = await pub.get(`/api/pedidos/estado?n=${oa.number}&t=${oa.token}`);
+  ok(r.json.pedido.items[0].codes.length === 1 && r.json.pedido.items[0].codes[0].code && !r.json.pedido.items[0].entregaManual, 'eSIM automática sigue mostrando el código');
+  r = await adm.put('/api/admin/productos/' + man.id, { entregaManual: false });
+  ok(r.status === 200 && r.json.producto.entregaManual === false && r.json.producto.stock === 1, 'Al apagar entrega manual el stock vuelve a contar códigos disponibles', r.json.producto);
+  r = await adm.put('/api/admin/productos/' + man.id, { entregaManual: true, stock: 4 });
+  ok(r.json.producto.entregaManual === true && r.json.producto.stock === 4, 'Se puede reactivar entrega manual y fijar stock');
+  r = await adm.post('/api/admin/productos', { name: 'SIM no manual', carrier: 'Telcel', type: 'sim', price: '50', stock: 3, entregaManual: true });
+  ok(r.status === 200 && r.json.producto.entregaManual === false && r.json.producto.stock === 3, 'La casilla no aplica a SIM física');
+
+  const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tienda-mig-'));
+  temps.push(migDir);
+  {
+    const { DatabaseSync } = require('node:sqlite');
+    const mig = new DatabaseSync(path.join(migDir, 'store.db'));
+    mig.exec(`CREATE TABLE products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, carrier TEXT NOT NULL,
+      type TEXT NOT NULL CHECK(type IN ('esim','sim','electronicos')), price INTEGER NOT NULL CHECK(price >= 0),
+      description TEXT NOT NULL DEFAULT '', data_amount TEXT NOT NULL DEFAULT '', validity_days INTEGER NOT NULL DEFAULT 0,
+      image TEXT NOT NULL DEFAULT '', stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0), active INTEGER NOT NULL DEFAULT 1,
+      featured INTEGER NOT NULL DEFAULT 0, pedir_lada INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT);
+      CREATE TABLE order_items(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, product_id INTEGER NOT NULL, name TEXT NOT NULL, carrier TEXT, type TEXT NOT NULL,
+      qty INTEGER NOT NULL CHECK(qty > 0), unit_price INTEGER NOT NULL, lada TEXT);`);
+    mig.prepare('INSERT INTO products(name, carrier, type, price, description, data_amount, validity_days, stock, featured, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run('eSIM previa', 'Telcel', 'esim', 10000, '', '5 GB', 30, 0, 0, new Date().toISOString(), new Date().toISOString());
+    mig.close();
+  }
+  const MIG = await startServer({ NODE_ENV: 'test', DATA_DIR: migDir, ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW, SEED_EJEMPLOS: '0' }, 'MIG');
+  const migPub = client(MIG.base);
+  r = await migPub.get('/api/productos');
+  ok(r.status === 200 && r.json.productos.length === 1 && r.json.productos[0].entregaManual === false && r.json.productos[0].name === 'eSIM previa', 'Migración: base anterior arranca con entrega manual apagada', r.json);
+  const migId = r.json.productos[0].id;
+  const migAdm = client(MIG.base);
+  await migAdm.login('dueno', ADMIN_PW);
+  r = await migAdm.put('/api/admin/productos/' + migId, { entregaManual: true, stock: 7 });
+  ok(r.status === 200 && r.json.producto.entregaManual === true && r.json.producto.stock === 7, 'Migración: se puede activar entrega manual y guardar stock');
+
+  const mailInbox = [];
+  const mailSrv = net.createServer((sock) => {
+    sock.setEncoding('utf8');
+    let buf = '', dataMode = false, data = '';
+    sock.write('220 mock.smtp ESMTP\r\n');
+    sock.on('data', (chunk) => {
+      buf += chunk;
+      if (dataMode) {
+        data += buf; buf = '';
+        const end = data.indexOf('\r\n.\r\n');
+        if (end >= 0) { mailInbox.push(data.slice(0, end)); dataMode = false; data = ''; sock.write('250 OK\r\n'); }
+        return;
+      }
+      let idx;
+      while ((idx = buf.indexOf('\r\n')) >= 0) {
+        const line = buf.slice(0, idx); buf = buf.slice(idx + 2);
+        const u = line.toUpperCase();
+        if (u.startsWith('EHLO') || u.startsWith('HELO')) sock.write('250 mock.smtp\r\n');
+        else if (u === 'DATA') { dataMode = true; sock.write('354 End data\r\n'); }
+        else if (u === 'QUIT') { sock.write('221 Bye\r\n'); sock.end(); }
+        else sock.write('250 OK\r\n');
+      }
+    });
+  });
+  await new Promise((resolve, reject) => { mailSrv.listen(0, '127.0.0.1', resolve); mailSrv.on('error', reject); });
+  servers.push(mailSrv);
+  const MAIL = await startServer({ NODE_ENV: 'test', PAYPAL_MOCK: '1', ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW, SMTP_HOST: '127.0.0.1', SMTP_PORT: String(mailSrv.address().port), SMTP_FROM: 'tienda@esimgo.mx' }, 'MAIL');
+  const mailAdm = client(MAIL.base), mailPub = client(MAIL.base);
+  await mailAdm.login('dueno', ADMIN_PW);
+  r = await mailAdm.post('/api/admin/productos', { name: 'eSIM correo manual', carrier: 'Bait', type: 'esim', price: '99', stock: 1, active: true, entregaManual: true });
+  const mailProd = r.json.producto;
+  r = await mailPub.post('/api/pedidos', { items: [{ id: mailProd.id, qty: 1 }], customer: { ...CUSTOMER, email: 'correo-manual@ejemplo.com' }, payment: 'paypal' });
+  const mailOrder = r.json;
+  await mailPub.post('/api/paypal/crear', { number: mailOrder.number, token: mailOrder.token });
+  r = await mailPub.post('/api/paypal/capturar', { number: mailOrder.number, token: mailOrder.token });
+  ok(r.status === 200, 'Pago de eSIM manual con correo configurado');
+  let mailBody = '';
+  for (let i = 0; i < 40 && !mailBody; i++) {
+    mailBody = mailInbox.find((t) => /correo-manual@ejemplo.com/.test(t)) || '';
+    if (!mailBody) await sleep(50);
+  }
+  const mailText = (() => { const b64 = String(mailBody).split(/\r?\n\r?\n/).slice(1).join('').replace(/\s+/g, ''); try { return Buffer.from(b64, 'base64').toString('utf8'); } catch { return mailBody; } })();
+  ok(/Te enviaremos tu eSIM manualmente en breve por correo\/WhatsApp/.test(mailText) && !/Código de activación:/.test(mailText), 'Correo de confirmación avisa entrega manual y no incluye código', mailText.slice(0, 300));
+
   section('Navegador (Chromium)');
   await browserTests(A);
 

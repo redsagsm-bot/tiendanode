@@ -132,11 +132,11 @@
     const canvas = h('canvas', { class: 'chart', 'aria-label': 'Ventas de los últimos 14 días', role: 'img' });
     clear(main).append(h('h1', { text: 'Dashboard' }),
       h('div', { class: 'kpis' }, kpi('Ventas hoy', money(d.today.total), d.today.n + ' pedidos'), kpi('Esta semana', money(d.week.total), d.week.n + ' pedidos'), kpi('Este mes', money(d.month.total), d.month.n + ' pedidos'),
-        kpi('Transferencias por confirmar', String(d.pendingManual)), kpi('Por enviar / preparar', String(d.toShip)), kpi('Mensajes', String(d.messages))),
+        kpi('Transferencias por confirmar', String(d.pendingManual)), kpi('eSIM manual por enviar', String(d.pendingManualDelivery || 0)), kpi('Por enviar / preparar', String(d.toShip)), kpi('Mensajes', String(d.messages))),
       h('h2', { text: 'Ventas últimos 14 días' }), canvas,
       h('div', { class: 'layout mt' },
         h('div', { class: 'panel' }, h('h2', { text: `Stock bajo (menos de ${d.lowStockThreshold})` }),
-          d.lowStock.length ? h('ul', {}, d.lowStock.map((p) => h('li', { text: `${p.name}: ${p.stock} ${p.type === 'esim' ? 'códigos' : 'piezas'}` }))) : h('p', { class: 'muted', text: 'Todo en orden.' })),
+          d.lowStock.length ? h('ul', {}, d.lowStock.map((p) => h('li', { text: `${p.name}: ${p.stock} ${p.type === 'esim' && !p.entregaManual ? 'códigos' : 'piezas'}` }))) : h('p', { class: 'muted', text: 'Todo en orden.' })),
         h('div', { class: 'panel' }, h('h2', { text: 'Pedidos por estado' }), d.byStatus.length ? h('ul', {}, d.byStatus.map((s) => h('li', { text: `${s.label}: ${s.n}` }))) : h('p', { class: 'muted', text: 'Aún no hay pedidos.' }))));
     requestAnimationFrame(() => drawChart(canvas, d.daily));
   };
@@ -180,7 +180,7 @@
     const tbody = h('tbody');
     for (const p of productos) tbody.append(h('tr', {},
       h('td', {}, p.image ? h('img', { src: p.image, alt: '', style: { width: '48px', height: '36px', objectFit: 'cover', borderRadius: '6px' } }) : '—'),
-      h('td', {}, h('strong', { text: p.name }), h('div', { class: 'muted', text: p.carrier + ' · ' + (p.type === 'esim' ? 'eSIM' : p.type === 'electronicos' ? 'Electrónicos' : 'SIM física') })),
+      h('td', {}, h('strong', { text: p.name }), h('div', { class: 'muted', text: p.carrier + ' · ' + (p.type === 'esim' ? (p.entregaManual ? 'eSIM · entrega manual' : 'eSIM') : p.type === 'electronicos' ? 'Electrónicos' : 'SIM física') })),
       h('td', { text: money(p.price) }), h('td', { text: String(p.stock) }),
       h('td', { text: (p.active ? 'Activo' : 'Oculto') + (p.featured ? ' · Destacado' : '') }),
       h('td', {}, h('button', { class: 'btn sm secondary', type: 'button', onclick: () => productDialog(p), text: 'Editar' }), ' ',
@@ -190,7 +190,7 @@
         }, text: 'Eliminar' }))));
     clear(main).append(h('div', { class: 'toolbar' }, h('h1', { style: { margin: 0, flex: 1 }, text: 'Productos' }), h('button', { class: 'btn', type: 'button', onclick: () => productDialog(null), text: '+ Nuevo producto' })),
       h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Imagen', 'Producto', 'Precio', 'Stock', 'Estado', ''].map((t) => h('th', { text: t })))), tbody)),
-      h('p', { class: 'muted', text: 'El stock de eSIM es la cantidad de códigos disponibles (se administra en Inventario eSIM). El stock de SIM física y Electrónicos se edita aquí.' }));
+      h('p', { class: 'muted', text: 'El stock de eSIM automática es la cantidad de códigos disponibles (Inventario eSIM). Si activas Entrega manual, el stock se edita aquí como en SIM física y la eSIM no se envía sola.' }));
   };
   function dialog(title, body, actions) {
     const d = h('dialog', {}, h('div', { class: 'dlg-body' }, h('h2', { text: title }), body), h('div', { class: 'dlg-foot' }, actions, h('button', { class: 'btn secondary', type: 'button', onclick: () => d.close(), text: 'Cerrar' })));
@@ -205,11 +205,12 @@
       price: h('input', { type: 'number', step: '0.01', min: '0', value: p ? (p.price / 100).toFixed(2) : '', required: true }),
       dataAmount: h('input', { value: p ? p.dataAmount || '' : '', maxlength: 60, placeholder: 'Ej. 10 GB' }),
       validityDays: h('input', { type: 'number', min: '0', value: p ? p.validityDays || 0 : 30 }),
-      stock: h('input', { type: 'number', min: '0', value: p && p.type !== 'esim' ? p.stock : 0 }),
+      stock: h('input', { type: 'number', min: '0', value: p && (p.type !== 'esim' || p.entregaManual) ? p.stock : 0 }),
       description: h('textarea', { rows: 4, maxlength: 3000, value: p ? p.description || '' : '' }),
       codes: h('textarea', { rows: 5, placeholder: 'Un código por línea. Opcional: código,LPA' }),
       active: h('input', { type: 'checkbox', checked: p ? p.active : true }), featured: h('input', { type: 'checkbox', checked: p ? p.featured : false }),
       pedirLada: h('input', { type: 'checkbox', checked: p ? !!p.pedirLada : false }),
+      entregaManual: h('input', { type: 'checkbox', checked: p ? !!p.entregaManual : false }),
       file: h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif' }),
     };
     f.type.value = p ? p.type : 'esim';
@@ -218,8 +219,24 @@
     const m = msgBox();
     const stockField = field('Stock (piezas físicas)', f.stock);
     const codesField = field('Inventario eSIM: agregar códigos (opcional)', f.codes);
-    const syncType = () => { stockField.classList.toggle('hidden', !['sim', 'electronicos'].includes(f.type.value)); codesField.classList.toggle('hidden', f.type.value !== 'esim'); };
-    f.type.addEventListener('change', syncType); syncType();
+    const entregaField = h('label', { class: 'inline' }, f.entregaManual, ' Entrega manual');
+    const entregaHelp = h('p', { class: 'muted', text: 'Si está activo, el stock se edita aquí y al vender no se asigna un código: tú envías la eSIM después por correo o WhatsApp.' });
+    const syncType = () => {
+      const esim = f.type.value === 'esim';
+      const manual = esim && f.entregaManual.checked;
+      stockField.classList.toggle('hidden', !(manual || ['sim', 'electronicos'].includes(f.type.value)));
+      codesField.classList.toggle('hidden', !esim || manual);
+      entregaField.classList.toggle('hidden', !esim);
+      entregaHelp.classList.toggle('hidden', !esim);
+      const stockLabel = stockField.querySelector('label');
+      if (stockLabel && stockLabel.firstChild) stockLabel.firstChild.textContent = manual ? 'Stock (unidades disponibles)' : 'Stock (piezas físicas)';
+    };
+    f.type.addEventListener('change', syncType);
+    f.entregaManual.addEventListener('change', () => {
+      if (f.entregaManual.checked && (!p || !p.entregaManual) && Number(f.stock.value || 0) === 0 && p && p.stock) f.stock.value = String(p.stock);
+      syncType();
+    });
+    syncType();
     f.file.addEventListener('change', async () => {
       if (!f.file.files[0]) return;
       try { const r = await api('/api/admin/upload', 'POST', await fileToB64(f.file.files[0])); image = r.url.replace('/uploads/', ''); clear(preview).append(h('img', { src: r.url, alt: '', style: { maxWidth: '160px', borderRadius: '8px' } })); show(m, 'Imagen subida', 'ok'); }
@@ -229,17 +246,18 @@
       field('Nombre', f.name), h('div', { class: 'row two' }, field('Compañía', f.carrier), field('Tipo', f.type)),
       h('div', { class: 'row three' }, field('Precio (MXN, IVA incluido)', f.price), field('Datos', f.dataAmount), field('Vigencia (días)', f.validityDays)),
       stockField, codesField, field('Descripción', f.description),
-      h('div', { class: 'inline' }, h('label', { class: 'inline' }, f.active, ' Visible en la tienda'), h('label', { class: 'inline' }, f.featured, ' Destacado'), h('label', { class: 'inline' }, f.pedirLada, ' Pedir clave LADA al cliente')),
+      h('div', { class: 'inline' }, h('label', { class: 'inline' }, f.active, ' Visible en la tienda'), h('label', { class: 'inline' }, f.featured, ' Destacado'), h('label', { class: 'inline' }, f.pedirLada, ' Pedir clave LADA al cliente'), entregaField),
+      entregaHelp,
       field('Imagen (PNG, JPG, WEBP o GIF, máx. 8 MB)', f.file), preview,
       image ? h('button', { class: 'btn sm secondary', type: 'button', onclick: () => { image = ''; clear(preview); }, text: 'Quitar imagen' }) : null, m);
     const d = dialog(p ? 'Editar producto' : 'Nuevo producto', body, h('button', { class: 'btn', type: 'button', onclick: async () => {
       const data = { name: f.name.value.trim(), carrier: f.carrier.value.trim(), type: f.type.value, price: f.price.value, dataAmount: f.dataAmount.value.trim(),
-        validityDays: Number(f.validityDays.value || 0), stock: Number(f.stock.value || 0), description: f.description.value, active: f.active.checked, featured: f.featured.checked, pedirLada: f.pedirLada.checked, image };
+        validityDays: Number(f.validityDays.value || 0), stock: Number(f.stock.value || 0), description: f.description.value, active: f.active.checked, featured: f.featured.checked, pedirLada: f.pedirLada.checked, entregaManual: f.type.value === 'esim' && f.entregaManual.checked, image };
       try {
         const r = await api(p ? '/api/admin/productos/' + p.id : '/api/admin/productos', p ? 'PUT' : 'POST', data);
         let msg = 'Producto guardado';
         const bulk = f.codes.value.trim();
-        if (data.type === 'esim' && bulk) {
+        if (data.type === 'esim' && !data.entregaManual && bulk) {
           const pid = p ? p.id : r.producto.id;
           try { const inv = await api('/api/admin/inventario', 'POST', { product_id: pid, bulk }); msg += `. Códigos agregados: ${inv.added}, duplicados ignorados: ${inv.duplicates}`; }
           catch (e2) { show(m, 'Producto guardado, pero los códigos fallaron: ' + e2.message + '. Agrégalos en Inventario eSIM.'); go('productos'); return; }
@@ -254,7 +272,7 @@
   VIEWS.inventario = async () => {
     const { resumen } = await api('/api/admin/inventario');
     if (!invProduct && resumen[0]) invProduct = String(resumen[0].id);
-    const sel = h('select', { onchange: () => { invProduct = sel.value; go('inventario'); } }, resumen.map((r) => h('option', { value: String(r.id), text: `${r.name} (${r.disponibles} disp.)` })));
+    const sel = h('select', { onchange: () => { invProduct = sel.value; go('inventario'); } }, resumen.map((r) => h('option', { value: String(r.id), text: r.entregaManual ? `${r.name} (entrega manual · stock ${r.stock})` : `${r.name} (${r.disponibles} disp.)` })));
     sel.value = invProduct;
     const { codigos } = invProduct ? await api('/api/admin/inventario?product_id=' + encodeURIComponent(invProduct)) : { codigos: [] };
     const m = msgBox();
@@ -274,8 +292,10 @@
     const tbody = h('tbody');
     for (const c of codigos) tbody.append(h('tr', {}, h('td', { text: c.code, style: { fontFamily: 'monospace', wordBreak: 'break-all' } }), h('td', { text: c.status + (c.hasQr ? ' · QR' : '') }), h('td', { text: c.order || '—' }), h('td', { text: date(c.createdAt) }),
       h('td', {}, c.status === 'disponible' ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { if (!confirm('¿Borrar este código?')) return; try { await api('/api/admin/inventario/' + c.id, 'DELETE'); go('inventario'); } catch (e) { alert(e.message); } }, text: 'Borrar' }) : null)));
+    const selected = resumen.find((r) => String(r.id) === String(invProduct));
     clear(main).append(h('h1', { text: 'Inventario eSIM' }),
       resumen.length ? null : h('p', { class: 'notice', text: 'Primero crea un producto de tipo eSIM.' }),
+      selected && selected.entregaManual ? h('p', { class: 'notice info', text: 'Este producto usa Entrega manual: el stock se edita en Productos y no depende de estos códigos.' }) : null,
       h('div', { class: 'toolbar' }, h('label', {}, 'Producto ', sel)),
       h('div', { class: 'layout' },
         h('div', { class: 'panel' }, h('h2', { text: 'Agregar un código' }), field('Código', code), field('LPA (opcional)', lpa), field('Imagen QR (opcional)', qr),
@@ -306,7 +326,8 @@
     const tbody = h('tbody');
     for (const o of pedidos) tbody.append(h('tr', {}, h('td', {}, h('button', { class: 'btn sm secondary', type: 'button', onclick: () => orderDialog(o.id), text: o.number })),
       h('td', { text: date(o.createdAt) }), h('td', {}, o.name, h('div', { class: 'muted', text: o.email })), h('td', { text: money(o.total) }),
-      h('td', { text: o.paymentMethod === 'paypal' ? 'PayPal' : o.paymentMethod === 'stripe' ? 'Stripe' : o.paymentMethod === 'spei' ? 'SPEI (Conekta)' : 'Transferencia' }), h('td', { text: o.statusLabel })));
+      h('td', { text: o.paymentMethod === 'paypal' ? 'PayPal' : o.paymentMethod === 'stripe' ? 'Stripe' : o.paymentMethod === 'spei' ? 'SPEI (Conekta)' : 'Transferencia' }),
+      h('td', {}, o.statusLabel, o.manualDeliveryPending ? h('div', { class: 'muted', text: 'Entrega manual pendiente' }) : null)));
     clear(main).append(h('h1', { text: 'Pedidos' }),
       h('form', { class: 'toolbar', onsubmit: (e) => { e.preventDefault(); pedQ = q.value.trim(); pedStatus = st.value; go('pedidos'); } }, q, st, h('button', { class: 'btn sm', type: 'submit', text: 'Buscar' })),
       h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Pedido', 'Fecha', 'Cliente', 'Total', 'Pago', 'Estado'].map((t) => h('th', { text: t })))), tbody)),
@@ -320,10 +341,10 @@
     const a = o.address;
     const actions = h('div', { class: 'inline mt' });
     if (o.status === 'pendiente_pago' || o.status === 'expirado') {
-      if (o.paymentMethod === 'manual') actions.append(h('button', { class: 'btn green sm', type: 'button', onclick: () => confirm('¿Confirmar que recibiste el pago de ' + money(o.total) + '? Se entregarán los códigos eSIM.') && act('confirmar', {}, 'Pago confirmado'), text: 'Confirmar pago recibido' }));
+      if (o.paymentMethod === 'manual') actions.append(h('button', { class: 'btn green sm', type: 'button', onclick: () => confirm('¿Confirmar que recibiste el pago de ' + money(o.total) + '? ' + (o.items.some((i) => i.entregaManual) ? 'Las eSIM de entrega manual quedarán pendientes de envío.' : 'Se entregarán los códigos eSIM.')) && act('confirmar', {}, 'Pago confirmado'), text: 'Confirmar pago recibido' }));
       actions.append(h('button', { class: 'btn sm danger', type: 'button', onclick: () => confirm('¿Cancelar el pedido y liberar el stock?') && act('cancelar', {}, 'Pedido cancelado'), text: 'Cancelar pedido' }));
     }
-    if (o.paidAt && o.status === 'pagado' && o.items.some((i) => i.type === 'esim' && i.codes.length < i.qty)) actions.append(h('button', { class: 'btn sm', type: 'button', onclick: () => act('confirmar', {}, 'Códigos asignados'), text: 'Asignar códigos faltantes' }));
+    if (o.paidAt && o.status === 'pagado' && o.items.some((i) => i.type === 'esim' && !i.entregaManual && i.codes.length < i.qty)) actions.append(h('button', { class: 'btn sm', type: 'button', onclick: () => act('confirmar', {}, 'Códigos asignados'), text: 'Asignar códigos faltantes' }));
     for (const n of o.next) {
       if (n === 'enviado') {
         const tr = h('input', { placeholder: 'Número de guía', maxlength: 80, style: { width: 'auto' } }), sc = h('input', { placeholder: 'Paquetería (ej. Estafeta)', maxlength: 60, style: { width: 'auto' } });
@@ -336,13 +357,14 @@
     }
     const body = h('div', {},
       h('p', {}, h('strong', { text: o.statusLabel }), ' · ', o.paymentMethod === 'paypal' ? 'PayPal' : o.paymentMethod === 'stripe' ? 'Stripe' : o.paymentMethod === 'spei' ? 'SPEI (Conekta)' : 'Transferencia/WhatsApp', ' · Creado ', date(o.createdAt), o.paidAt ? ' · Pagado ' + date(o.paidAt) : ''),
+      o.manualDeliveryPending ? h('p', { class: 'notice', text: 'Entrega manual pendiente: envía la eSIM al cliente por correo o WhatsApp y luego marca el pedido como entregado.' }) : null,
       h('p', {}, o.name, ' · ', h('a', { href: 'mailto:' + o.email, text: o.email }), ' · ', o.phone),
       a ? h('p', { text: `Envío: ${a.street}, Col. ${a.colonia}, C.P. ${a.cp}, ${a.city}, ${a.state}${a.refs ? ' (' + a.refs + ')' : ''}` }) : null,
       o.tracking ? h('p', { text: `Guía: ${o.tracking} ${o.shipCarrier}` }) : null,
       o.paypalOrderId ? h('p', { class: 'muted', text: `PayPal orden ${o.paypalOrderId}${o.paypalCaptureId ? ' · captura ' + o.paypalCaptureId : ''}` }) : null,
       o.conektaOrderId || o.speiClabe ? h('p', { class: 'muted', text: `Conekta ${o.conektaOrderId || ''}${o.speiBank ? ' · ' + o.speiBank : ''}${o.speiClabe ? ' · CLABE ' + o.speiClabe : ''}` }) : null,
       h('div', { class: 'table-wrap' }, h('table', {}, h('tbody', {}, o.items.map((i) => h('tr', {}, h('td', { text: `${i.qty} × ${i.name}${i.lada ? ' (LADA ' + i.lada + ')' : ''}` }), h('td', { text: money(i.unitPrice * i.qty) }),
-        h('td', { text: i.type === 'esim' ? (i.codes.length ? i.codes.map((c) => c.code).join(', ') : 'Sin códigos asignados') : (i.type === 'electronicos' ? 'Electrónicos' : 'SIM física') })))),
+        h('td', { text: i.entregaManual ? (o.manualDeliveryPending ? 'Entrega manual pendiente' : 'Entrega manual') : i.type === 'esim' ? (i.codes.length ? i.codes.map((c) => c.code).join(', ') : 'Sin códigos asignados') : (i.type === 'electronicos' ? 'Electrónicos' : 'SIM física') })))),
         h('tr', {}, h('td', { text: 'Envío' }), h('td', { text: money(o.shipping) }), h('td')), h('tr', {}, h('th', { text: 'Total' }), h('th', { text: money(o.total) }), h('th')))),
       h('p', { class: 'mt' }, 'Enlace privado del cliente: ', h('input', { readonly: true, value: enlace, onfocus: (e) => e.target.select() })),
       o.refundNote ? h('p', { class: 'notice', text: 'Reembolso: ' + o.refundNote }) : null,

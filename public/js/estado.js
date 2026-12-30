@@ -103,11 +103,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     for (const it of o.items) {
       const el = h('div', { class: 'cart-item' }, h('div', {}, h('strong', { text: `${it.qty} × ${App.itemLadaName(it.name, it.lada)}` }), h('div', { class: 'muted', text: App.typeLabel(it.type) })), h('div', { text: money(it.unitPrice * it.qty) }));
       list.append(el);
-      if (it.codes && it.codes.length) {
+      if (it.entregaManual && o.paidAt && o.status !== 'reembolsado') {
+        const cbox = h('div', { style: { gridColumn: '1 / -1' } });
+        el.append(cbox);
+        cbox.append(h('p', { class: 'notice info', text: 'Pago confirmado. Te enviaremos tu eSIM manualmente en breve por correo/WhatsApp.' }));
+      } else if (it.codes && it.codes.length) {
         const cbox = h('div', { style: { gridColumn: '1 / -1' } });
         el.append(cbox);
         it.codes.forEach((c, i) => {
-          if (c.manual) { if (i === 0) cbox.append(h('p', { class: 'notice info', text: 'Pago confirmado. Te enviaremos tu eSIM (código y QR) por correo electrónico en breve.' })); return; }
+          if (c.manual) { if (i === 0) cbox.append(h('p', { class: 'notice info', text: 'Pago confirmado. Te enviaremos tu eSIM manualmente en breve por correo/WhatsApp.' })); return; }
           cbox.append(h('div', { class: 'panel', style: { margin: '.5rem 0' } },
             h('strong', { text: `eSIM ${i + 1} de ${it.codes.length}` }),
             c.qr ? h('img', { class: 'qr', src: c.qr, alt: 'Código QR de la eSIM' }) : null,
@@ -120,7 +124,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     wrap.append(h('div', { class: 'summary-line' }, h('span', { text: 'Subtotal' }), h('span', { text: money(o.subtotal) })),
       h('div', { class: 'summary-line' }, h('span', { text: 'Envío' }), h('span', { text: o.shipping ? money(o.shipping) : 'Sin envío' })),
       h('div', { class: 'summary-line total' }, h('span', { text: 'Total' }), h('span', { text: money(o.total) })));
-    if (full) wrap.append(h('p', { class: 'muted mt', text: 'Guarda el enlace de esta página: es privado y te permite ver tu pedido y tus códigos eSIM.' }));
+    if (full) {
+      const onlyManual = o.items.length && o.items.every((it) => it.entregaManual || it.type !== 'esim') && o.items.some((it) => it.entregaManual);
+      wrap.append(h('p', { class: 'muted mt', text: onlyManual ? 'Guarda el enlace de esta página: es privado y te permite ver tu pedido.' : 'Guarda el enlace de esta página: es privado y te permite ver tu pedido y tus códigos eSIM.' }));
+    }
     if (full) trackPurchase(o);
   }
 

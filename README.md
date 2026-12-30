@@ -76,6 +76,7 @@ El *secret* de PayPal, la contraseña SMTP y `RESEND_API_KEY` nunca se envían a
 ## Cómo funciona
 
 - **eSIM:** el código y el QR se entregan cuando PayPal confirma una captura `COMPLETED`, cuando Stripe confirma el pago, o cuando Conekta envía `order.paid` (monto y moneda deben coincidir con el pedido). Los pagos manuales se entregan cuando el admin pulsa «Confirmar pago». La asignación es atómica (transacciones SQLite) y la confirmación es idempotente. Los códigos reservados se liberan al vencer la reserva. Los pedidos SPEI reservan durante `RESERVA_MANUAL_HORAS` (48 h por defecto).
+- **eSIM con entrega manual:** en el producto se puede marcar «Entrega manual». El stock deja de contar códigos y se edita como el de una SIM física. Al pagar se descuenta ese stock, no se asigna código y el cliente ve que la eSIM se enviará en breve por correo o WhatsApp. En Pedidos el admin ve «Entrega manual pendiente» hasta marcar el pedido como entregado. Los productos sin esa casilla siguen entregando códigos solos.
 - **SIM física:** pasa por pagado → preparando → enviado (con número de guía) → entregado.
 - **Seguimiento:** `/estado.html` funciona con el número de pedido y el correo, o con el enlace con token.
 - **Panel `/admin/`:** dashboard con gráfica, productos (con imágenes), inventario eSIM (individual, masivo o CSV `codigo,pin,puk,qr_url`, con códigos enmascarados), pedidos, clientes, mensajes y ajustes (prueba de correo y de PayPal, cambio de contraseña).
