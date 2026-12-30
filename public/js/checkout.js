@@ -12,6 +12,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     form.classList.add('hidden'); return;
   }
   const needsShip = items.some((i) => App.isPhysical(products.get(i.id).type));
+  const hasManualEsim = items.some((i) => products.get(i.id).entregaManual);
+  const hasAutoEsim = items.some((i) => products.get(i.id).type === 'esim' && !products.get(i.id).entregaManual);
+  const esimPayHint = hasManualEsim && !hasAutoEsim
+    ? 'Pago inmediato. Te enviaremos tu eSIM manualmente en breve por correo/WhatsApp.'
+    : hasManualEsim
+      ? 'Pago inmediato y seguro. Algunas eSIM se envían al instante y otras de forma manual.'
+      : 'Pago inmediato y seguro. Tu eSIM se entrega al instante.';
   const subtotal = items.reduce((s, i) => s + products.get(i.id).price * i.qty, 0);
   const ship = needsShip ? cfg.shippingCost || 0 : 0;
   const missingLada = items.filter((i) => products.get(i.id).pedirLada && !App.validLada(i.lada));
@@ -38,8 +45,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const hasPaypal = !!(cfg.paypal && cfg.paypal.enabled);
   const hasStripe = !!(cfg.stripe && cfg.stripe.enabled);
   const hasSpei = !!(cfg.conekta && cfg.conekta.enabled);
-  if (hasPaypal) pm.append(opt('paypal', 'PayPal o tarjeta', 'Pago inmediato y seguro. Tu eSIM se entrega al instante.', true));
-  if (hasStripe) pm.append(opt('stripe', 'Tarjeta de crédito o débito (Stripe)', 'Pago seguro con tarjeta. Tu eSIM se entrega al instante.', !hasPaypal));
+  if (hasPaypal) pm.append(opt('paypal', 'PayPal o tarjeta', esimPayHint, true));
+  if (hasStripe) pm.append(opt('stripe', 'Tarjeta de crédito o débito (Stripe)', hasManualEsim ? esimPayHint : 'Pago seguro con tarjeta. Tu eSIM se entrega al instante.', !hasPaypal));
   if (hasSpei) pm.append(opt('spei', 'Transferencia SPEI', 'Te damos una CLABE. Al pagar el monto exacto, el pedido se confirma solo.', !hasPaypal && !hasStripe));
   pm.append(opt('manual', 'Transferencia / depósito (por WhatsApp)', 'Te damos los datos bancarios; envía tu comprobante por WhatsApp y confirmamos tu pedido.', !hasPaypal && !hasStripe && !hasSpei));
 
