@@ -66,6 +66,8 @@ docker build -t tienda . && docker run -p 3000:3000 -v tienda-data:/data tienda
 | `TELEGRAM_VISITAS` | Avisos de visita a páginas públicas (por defecto sí, si Telegram está configurado). `0` u `off` los apaga | on |
 | `TELEGRAM_VISITAS_IGNORAR_IPS` | IPs, separadas por coma, que no generan aviso de visita | — |
 | `TELEGRAM_VISITAS_MAX_DIA` | Tope de avisos de visita por día (hora de la Ciudad de México) | `300` |
+| `VISIT_NOTIFY_COUNTRIES` | Países (códigos ISO) que sí generan aviso de visita. Vacío = todos los países | `MX,US` |
+| `VISIT_NOTIFY_SKIP_HOSTING` | Omite avisos si la IP es de hosting, datacenter, proxy o VPN (cuando el proveedor de geo lo indica). `0` u `off` lo apaga | on |
 | `PAYPAL_MOCK=1` | PayPal simulado. **Solo funciona con `NODE_ENV=test`** | — |
 | `CONEKTA_MOCK=1` | Conekta SPEI simulado. **Solo funciona con `NODE_ENV=test`** | — |
 

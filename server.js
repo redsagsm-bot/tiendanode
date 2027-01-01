@@ -332,6 +332,7 @@ function notifyAdmin(text) {
   setImmediate(() => tgSend(text).catch((e) => console.error('[telegram]', e.message)));
 }
 // Avisos de visita (Telegram): una alerta por visitante (IP+UA) cada 24 h, tope diario, geolocalización en segundo plano.
+// Por defecto solo MX/US y sin IPs de hosting/proxy (VISIT_NOTIFY_COUNTRIES, VISIT_NOTIFY_SKIP_HOSTING).
 const VISITAS_ON = visitasEnabled(process.env, telegramEnabled());
 const visitTracker = createVisitTracker({
   enabled: VISITAS_ON,

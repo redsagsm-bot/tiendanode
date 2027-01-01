@@ -1099,39 +1099,78 @@ async function main() {
   });
   ok(/^👀 Nueva visita/.test(msg) && msg.includes('Página: /productos.html') && msg.includes('URL: https://www.esimgo.mx/productos.html?utm_source=google') && msg.includes('De dónde llegó: google.com') && msg.includes('UTM: utm_source=google, utm_medium=cpc, utm_campaign=esim') && msg.includes('Origen: Google Ads') && msg.includes('Dispositivo: Móvil · Chrome · Android') && msg.includes('Idioma: es-MX') && msg.includes('Ubicación: 🇲🇽 México, Jalisco, Guadalajara') && msg.includes('ISP: Telmex') && msg.includes('IP: 187.216.50.10') && msg.includes('hora de la Ciudad de México'), 'Formato del mensaje de visita', msg);
 
+  const geoMx = { country: 'México', countryCode: 'MX', region: 'Jalisco', city: 'Guadalajara', isp: 'Telmex', connectionType: 'isp' };
+  const geoUs = { country: 'United States', countryCode: 'US', region: 'Texas', city: 'Austin', isp: 'AT&T', connectionType: 'isp' };
+  ok(visitas.parseNotifyCountries(undefined).has('MX') && visitas.parseNotifyCountries(undefined).has('US') && visitas.parseNotifyCountries(undefined).size === 2, 'VISIT_NOTIFY_COUNTRIES por defecto MX,US');
+  ok(visitas.parseNotifyCountries('') == null && visitas.parseNotifyCountries('  ') == null, 'VISIT_NOTIFY_COUNTRIES vacío permite todos los países');
+  ok(visitas.countryAllowed('mx', visitas.parseNotifyCountries('MX,US')) && visitas.countryAllowed('US', visitas.parseNotifyCountries('mx, us')) && !visitas.countryAllowed('PK', visitas.parseNotifyCountries(undefined)) && visitas.countryAllowed('AR', null), 'Filtro de país MX/US');
+  ok(visitas.envFlagOn(undefined, true) && visitas.envFlagOn('', true) && !visitas.envFlagOn('0', true) && !visitas.envFlagOn('off', true), 'VISIT_NOTIFY_SKIP_HOSTING encendido por defecto');
+  ok(visitas.isDatacenterOrProxy({ connectionType: 'hosting' }) && visitas.isDatacenterOrProxy({ hosting: true }) && visitas.isDatacenterOrProxy({ proxy: true }) && visitas.isDatacenterOrProxy({ vpn: true }) && !visitas.isDatacenterOrProxy(geoMx), 'Detecta hosting/proxy/VPN cuando el geo lo indica');
+
   const sent = [];
-  const t1 = visitas.createVisitTracker({ enabled: true, send: async (text) => { sent.push(text); }, lookupGeo: async () => { throw new Error('geo caído'); }, cooldownMs: 24 * 3600 * 1000, dailyCap: 300, now: () => 1_700_000_000_000 });
+  const geoLogs = [];
+  const t1 = visitas.createVisitTracker({ enabled: true, send: async (text) => { sent.push(text); }, lookupGeo: async () => { throw new Error('geo caído'); }, cooldownMs: 24 * 3600 * 1000, dailyCap: 300, now: () => 1_700_000_000_000, log: (m) => geoLogs.push(m) });
   const reqVisita = { method: 'GET', url: '/?utm_source=fb', headers: { 'user-agent': CHROME_MOBILE, host: 'www.esimgo.mx', 'x-forwarded-proto': 'https', 'x-forwarded-for': '187.216.50.10', referer: 'https://m.facebook.com/', 'accept-language': 'es-MX' }, socket: { remoteAddress: '127.0.0.1' } };
   const first = t1.consider(reqVisita);
   ok(!first.skipped && first.pending, 'Primera visita se acepta');
   const out1 = await first.pending;
-  ok(out1.sent && /Nueva visita/.test(out1.text) && !/Ubicación:/.test(out1.text) && /De dónde llegó: m.facebook.com/.test(out1.text), 'Si la geolocalización falla, se envía el aviso sin ubicación y no lanza');
+  ok(!out1.sent && out1.skipped === 'geo' && sent.length === 0 && geoLogs.some((m) => /geolocalización falló/.test(m) && /no se envía aviso/.test(m)), 'Si la geolocalización falla, no se envía el aviso y se registra en el log');
   ok(t1.consider(reqVisita).skipped === 'dedupe', 'Misma IP+UA se deduplica en 24 h');
   const otherUa = { ...reqVisita, headers: { ...reqVisita.headers, 'user-agent': CHROME_DESKTOP } };
   const secondUa = t1.consider(otherUa);
   ok(!secondUa.skipped, 'Misma IP con otro UA cuenta como otro visitante');
   await secondUa.pending;
 
+  const sentMx = [];
+  const tMx = visitas.createVisitTracker({ enabled: true, send: async (text) => { sentMx.push(text); }, lookupGeo: async () => geoMx, cooldownMs: 24 * 3600 * 1000, dailyCap: 300, now: () => 1_700_000_000_000 });
+  const mxOut = await tMx.consider(reqVisita).pending;
+  ok(mxOut.sent && /Nueva visita/.test(mxOut.text) && /Ubicación:/.test(mxOut.text) && /De dónde llegó: m.facebook.com/.test(mxOut.text) && sentMx.length === 1, 'Visita de México con ISP residencial sí avisa');
+  const usOut = await visitas.createVisitTracker({ enabled: true, send: async () => {}, lookupGeo: async () => geoUs, now: () => 1_700_000_000_000 }).consider({ ...reqVisita, headers: { ...reqVisita.headers, 'x-forwarded-for': '8.8.8.8' } }).pending;
+  ok(usOut.sent, 'Visita de Estados Unidos con ISP residencial sí avisa');
+  const pkOut = await visitas.createVisitTracker({ enabled: true, send: async () => {}, lookupGeo: async () => ({ country: 'Pakistan', countryCode: 'PK', city: 'Karachi', isp: 'Residential ISP', connectionType: 'isp' }), now: () => 1_700_000_000_000 }).consider({ ...reqVisita, headers: { ...reqVisita.headers, 'x-forwarded-for': '39.32.0.1' } }).pending;
+  ok(!pkOut.sent && pkOut.skipped === 'country', 'Visita de Pakistán no genera aviso');
+  const arOut = await visitas.createVisitTracker({ enabled: true, send: async () => {}, lookupGeo: async () => ({ country: 'Argentina', countryCode: 'AR', city: 'Buenos Aires', isp: 'Telecom', connectionType: 'isp' }), now: () => 1_700_000_000_000 }).consider({ ...reqVisita, headers: { ...reqVisita.headers, 'x-forwarded-for': '181.1.2.3' } }).pending;
+  ok(!arOut.sent && arOut.skipped === 'country', 'Visita de Argentina no genera aviso');
+  const hostOut = await visitas.createVisitTracker({ enabled: true, send: async () => {}, lookupGeo: async () => ({ ...geoUs, isp: 'Google LLC', connectionType: 'hosting' }), now: () => 1_700_000_000_000 }).consider({ ...reqVisita, headers: { ...reqVisita.headers, 'x-forwarded-for': '8.8.4.4' } }).pending;
+  ok(!hostOut.sent && hostOut.skipped === 'hosting', 'IP de hosting en país permitido no genera aviso');
+  const proxyOut = await visitas.createVisitTracker({ enabled: true, send: async () => {}, lookupGeo: async () => ({ ...geoMx, proxy: true }), now: () => 1_700_000_000_000 }).consider({ ...reqVisita, headers: { ...reqVisita.headers, 'x-forwarded-for': '187.216.50.11' } }).pending;
+  ok(!proxyOut.sent && proxyOut.skipped === 'hosting', 'IP marcada como proxy/VPN no genera aviso');
+  const hostOff = await visitas.createVisitTracker({ enabled: true, skipHosting: '0', send: async () => {}, lookupGeo: async () => ({ ...geoUs, connectionType: 'hosting' }), now: () => 1_700_000_000_000 }).consider({ ...reqVisita, headers: { ...reqVisita.headers, 'x-forwarded-for': '1.1.1.1' } }).pending;
+  ok(hostOff.sent, 'VISIT_NOTIFY_SKIP_HOSTING=0 permite avisar IPs de hosting');
+  const allCountries = await visitas.createVisitTracker({ enabled: true, notifyCountries: '', send: async () => {}, lookupGeo: async () => ({ country: 'Pakistan', countryCode: 'PK', city: 'Karachi', isp: 'PTCL', connectionType: 'isp' }), now: () => 1_700_000_000_000 }).consider({ ...reqVisita, headers: { ...reqVisita.headers, 'x-forwarded-for': '39.32.0.2' } }).pending;
+  ok(allCountries.sent, 'VISIT_NOTIFY_COUNTRIES vacío avisa cualquier país');
+
   const capSent = [];
-  const tCap = visitas.createVisitTracker({ enabled: true, dailyCap: 2, cooldownMs: 24 * 3600 * 1000, send: async (text) => { capSent.push(text); }, lookupGeo: async () => null, now: () => 1_700_000_000_000 });
+  const tCap = visitas.createVisitTracker({ enabled: true, dailyCap: 2, cooldownMs: 24 * 3600 * 1000, send: async (text) => { capSent.push(text); }, lookupGeo: async () => geoMx, now: () => 1_700_000_000_000 });
   for (let i = 0; i < 2; i++) {
-    const rr = tCap.consider({ method: 'GET', url: '/', headers: { 'user-agent': CHROME_DESKTOP + ' X' + i, 'x-forwarded-for': '8.8.8.8' } });
+    const rr = tCap.consider({ method: 'GET', url: '/', headers: { 'user-agent': CHROME_DESKTOP + ' X' + i, 'x-forwarded-for': '187.216.50.10' } });
     ok(!rr.skipped, 'Visita ' + (i + 1) + ' dentro del tope diario');
-    await rr.pending;
+    const capOut = await rr.pending;
+    ok(capOut.sent, 'Visita ' + (i + 1) + ' envía aviso dentro del tope');
   }
-  ok(tCap.consider({ method: 'GET', url: '/', headers: { 'user-agent': CHROME_DESKTOP + ' X9', 'x-forwarded-for': '8.8.8.8' } }).skipped === 'cap', 'Tope diario de avisos');
+  const capThird = tCap.consider({ method: 'GET', url: '/', headers: { 'user-agent': CHROME_DESKTOP + ' X9', 'x-forwarded-for': '187.216.50.10' } });
+  ok(capThird.skipped === 'cap', 'Tope diario de avisos');
+  ok(capSent.length === 2, 'El tope diario cuenta solo avisos enviados');
+  const tCapForeign = visitas.createVisitTracker({ enabled: true, dailyCap: 1, cooldownMs: 24 * 3600 * 1000, send: async () => {}, lookupGeo: async (ip) => (ip === '187.216.50.10' ? geoMx : { country: 'Pakistan', countryCode: 'PK', connectionType: 'isp' }), now: () => 1_700_000_000_000 });
+  await tCapForeign.consider({ method: 'GET', url: '/', headers: { 'user-agent': CHROME_DESKTOP, 'x-forwarded-for': '39.32.0.3' } }).pending;
+  const afterForeign = tCapForeign.consider({ method: 'GET', url: '/', headers: { 'user-agent': CHROME_DESKTOP + ' Y', 'x-forwarded-for': '187.216.50.10' } });
+  ok(!afterForeign.skipped && (await afterForeign.pending).sent, 'Visitas filtradas por país no consumen el tope diario');
   ok(visitas.createVisitTracker({ enabled: false }).consider(reqVisita).skipped === 'disabled', 'Tracker desactivado no avisa');
-  ok(visitas.createVisitTracker({ enabled: true, ignoreIps: '187.216.50.10', send: async () => {}, lookupGeo: async () => null }).consider(reqVisita).skipped === 'ignored', 'IP en TELEGRAM_VISITAS_IGNORAR_IPS se omite');
+  ok(visitas.createVisitTracker({ enabled: true, ignoreIps: '187.216.50.10', send: async () => {}, lookupGeo: async () => geoMx }).consider(reqVisita).skipped === 'ignored', 'IP en TELEGRAM_VISITAS_IGNORAR_IPS se omite');
   ok(visitas.createVisitTracker({ enabled: true }).consider({ method: 'HEAD', url: '/', headers: { 'user-agent': CHROME_MOBILE, 'x-forwarded-for': '8.8.8.8' } }).skipped === 'method', 'HEAD no genera aviso');
   ok((await visitas.lookupGeo('8.8.8.8', { fetchImpl: async () => { throw new Error('timeout'); } })) === null, 'lookupGeo devuelve null si fetch lanza');
   ok((await visitas.lookupGeo('8.8.8.8', { fetchImpl: async () => ({ json: async () => ({ success: false }) }) })) === null, 'lookupGeo devuelve null si la API falla');
   ok((await visitas.lookupGeo('127.0.0.1', { fetchImpl: async () => { throw new Error('no debería llamarse'); } })) === null, 'No se consulta geo para IP privada');
   const cached = await visitas.lookupGeo('1.1.1.1', {
-    fetchImpl: async () => ({ json: async () => ({ success: true, country: 'Australia', country_code: 'AU', region: 'Queensland', city: 'Brisbane', connection: { isp: 'Cloudflare' } }) }),
+    fetchImpl: async () => ({ json: async () => ({ success: true, country: 'Australia', country_code: 'AU', region: 'Queensland', city: 'Brisbane', connection: { isp: 'Cloudflare', type: 'hosting' } }) }),
     cache: new Map(),
     now: () => 1000,
   });
-  ok(cached && cached.city === 'Brisbane' && cached.countryCode === 'AU' && cached.isp === 'Cloudflare', 'lookupGeo parsea ipwho.is');
+  ok(cached && cached.city === 'Brisbane' && cached.countryCode === 'AU' && cached.isp === 'Cloudflare' && cached.connectionType === 'hosting' && visitas.isDatacenterOrProxy(cached), 'lookupGeo parsea ipwho.is y connection.type');
+  const ipapi = await visitas.lookupGeo('9.9.9.9', {
+    fetchImpl: async () => ({ json: async () => ({ status: 'success', country: 'United States', countryCode: 'US', regionName: 'California', city: 'San Jose', isp: 'Example', hosting: true, proxy: false }) }),
+  });
+  ok(ipapi && ipapi.countryCode === 'US' && ipapi.hosting === true && visitas.isDatacenterOrProxy(ipapi), 'lookupGeo parsea flags hosting/proxy de un proveedor alternativo');
 
   const mockHits = { telegram: [], geo: [] };
   const mockSrv = http.createServer((req, res) => {
@@ -1148,7 +1187,16 @@ async function main() {
     if ((req.url || '').startsWith('/ipwho/')) {
       mockHits.geo.push(decodeURIComponent((req.url || '').slice('/ipwho/'.length)));
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, country: 'México', country_code: 'MX', region: 'Jalisco', city: 'Guadalajara', connection: { isp: 'Telmex' } }));
+      const ip = decodeURIComponent((req.url || '').slice('/ipwho/'.length));
+      if (ip === '39.32.10.10') {
+        res.end(JSON.stringify({ success: true, country: 'Pakistan', country_code: 'PK', region: 'Sindh', city: 'Karachi', connection: { isp: 'Residential ISP', type: 'isp' } }));
+        return;
+      }
+      if (ip === '8.8.8.8') {
+        res.end(JSON.stringify({ success: true, country: 'United States', country_code: 'US', region: 'California', city: 'San Jose', connection: { isp: 'Google LLC', type: 'hosting' } }));
+        return;
+      }
+      res.end(JSON.stringify({ success: true, country: 'México', country_code: 'MX', region: 'Jalisco', city: 'Guadalajara', connection: { isp: 'Telmex', type: 'isp' } }));
       return;
     }
     res.writeHead(404); res.end();
@@ -1182,6 +1230,10 @@ async function main() {
   await fetch(V.base + '/', { headers: { ...visitaHeaders, 'user-agent': '' } });
   await sleep(250);
   ok(mockHits.telegram.length === n0, 'Admin, API, estáticos, health, HEAD y bots no generan aviso');
+  await fetch(V.base + '/', { headers: { ...visitaHeaders, 'x-forwarded-for': '39.32.10.10', 'user-agent': CHROME_DESKTOP } });
+  await fetch(V.base + '/', { headers: { ...visitaHeaders, 'x-forwarded-for': '8.8.8.8', 'user-agent': CHROME_DESKTOP + ' Hosting' } });
+  await sleep(250);
+  ok(mockHits.telegram.length === n0, 'Visitas de otro país o de IP hosting no generan aviso');
 
   const Voff = await startServer({
     NODE_ENV: 'test', PAYPAL_MOCK: '1', ADMIN_USER: 'dueno', ADMIN_PASSWORD: ADMIN_PW,
